@@ -4310,7 +4310,12 @@
     "bonus_type": "スイーパーGK",
     "bonus_value": 50,
     "special_effects": [],
-    "abilities": [],
+    "abilities": [
+      {
+        "name": "鬼神の飛び出し",
+        "rarity": "Gold"
+      }
+    ],
     "stats": {
       "ショートパス": 4.3,
       "セービング": 9,
