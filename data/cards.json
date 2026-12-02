@@ -4374,7 +4374,12 @@
     "bonus_type": "守備的FB",
     "bonus_value": 40,
     "special_effects": [],
-    "abilities": [],
+    "abilities": [
+      {
+        "name": "ハードタックラー",
+        "rarity": "Silver"
+      }
+    ],
     "stats": {
       "ショートパス": 0.2,
       "突破力": 2,
