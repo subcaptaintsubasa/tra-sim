@@ -4401,7 +4401,12 @@
     "bonus_type": "組立CB",
     "bonus_value": 30,
     "special_effects": [],
-    "abilities": [],
+    "abilities": [
+      {
+        "name": "緻密な封空",
+        "rarity": "Gold"
+      }
+    ],
     "stats": {
       "ショートパス": 3.8,
       "タックル": 2.5,
