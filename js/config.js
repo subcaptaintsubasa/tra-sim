@@ -15,6 +15,87 @@ const FIREBASE_CONFIG = {
 const FIREBASE_VAPID_KEY = "BO3lKfw8p2VMTEvecR2GkjXxBKPrFJ6h-QLIEeBG7DZOuP2z9DRpinhyrhjklq2SMtSc4jN-nStR6slp0fLNg1c";
 
 // --- 定数定義 ---
+const RELEASE_LABELS = { limited: '限定', permanent: '恒常', distributed: '配布' };
+
+function getReleaseType(card) {
+    return Object.hasOwn(RELEASE_LABELS, card.release_type) ? card.release_type : 'permanent';
+}
+
+function getImplementationOrder(card, index) {
+    const order = Number(card.implementation_order);
+    return Number.isSafeInteger(order) && order > 0 ? order : index + 1;
+}
+
+function nextImplementationOrder(cards) {
+    return cards.reduce((max,card,index)=>Math.max(max,getImplementationOrder(card,index)),0) + 1;
+}
+
+// 元データに読みのない名前は五十音順のときだけ読み替える。識別子や保存値には使わない。
+const CARD_READINGS = new Map([
+    ['上田綺世', 'ウエダアヤセ'], ['伊沢拓司', 'イザワタクシ'], ['鎌田大地', 'カマダダイチ'],
+    ['遠藤航', 'エンドウワタル'], ['伊東純也', 'イトウジュンヤ'], ['本田圭佑', 'ホンダケイスケ'],
+    ['MAJIDE', 'マジデ'], ['南野拓実', 'ミナミノタクミ'], ['井上里奈', 'イノウエリナ'],
+    ['豊永阿紀', 'トヨナガアキ'], ['相川暖花', 'アイカワホノカ'], ['U字工事', 'ユージコウジ'],
+    ['李健和', 'リーキンウォー'], ['歐偉倫', 'アウワイルン'], ['影山優佳', 'カゲヤマユウカ'],
+    ['佐藤寿人', 'サトウヒサト']
+]);
+
+function getCardReading(card) {
+    return CARD_READINGS.get(card.name) || card.name.replace(/^肉2倍盛り！/, 'ニクニバイモリ');
+}
+
+function escapeHtml(value) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(value ?? '').replace(/[&<>"']/g, ch => entities[ch]);
+}
+
+// スキル分類の共通マスターと旧形式の読み替え。
+const ALL_SKILL_TYPES = [
+    'ドリブル','ショートパス','ロングパス','シュート','ロングシュート','トラップ',
+    'セービング','タックル','コンタクト','パスカット','ヘディング','GK飛び出し'
+];
+
+function skillValueTypes(value) {
+    if (value === 'パス') return ['ショートパス','ロングパス'];
+    const aliases = {'ダイレクトシュート':'シュート','直接FK':'シュート','GKセーブ':'セービング',
+        'クロス':'ロングパス','パスを届けるFK':'ロングパス'};
+    const type = aliases[value] || value;
+    return ALL_SKILL_TYPES.includes(type) ? [type] : [];
+}
+function skillCategories(skill) {
+    const situations = asArray(skill?.situation);
+    if (situations.some(s => s.includes('GK飛び出し'))) return ['GK飛び出し'];
+    if (situations.some(s => s.includes('ヘディング'))) return ['ヘディング'];
+    return skillValueTypes(skill?.skill_type);
+}
+function asArray(value) {
+    return Array.isArray(value) ? value : value ? [value] : [];
+}
+function normalizeSkillValues(values) {
+    return [...new Set(asArray(values).flatMap(skillValueTypes))];
+}
+function skillSituations(skill) {
+    const values = asArray(skill?.situation);
+    const explicitKick = ['直接FK','パスを届けるFK'].includes(skill?.skill_type);
+    return [...new Set(explicitKick ? [...values,'プレースキック時'] : values)];
+}
+function skillEditorType(skill) {
+    const types = skillCategories(skill);
+    if (types.length > 1 && skill.params?.[0]?.stat === 'ロングパス') return 'ロングパス';
+    return types[0] || ALL_SKILL_TYPES[0];
+}
+
+function getCardBonusList(card) {
+    return card.bonuses?.length ? card.bonuses :
+        card.bonus_type ? [{type:card.bonus_type,value:card.bonus_value || 0}] : [];
+}
+function getCardMainStyle(card) {
+    return card.play_style || getCardBonusList(card).find(b=>STYLE_ICONS[b.type])?.type || '';
+}
+function getStylePositions(style) {
+    return FILTER_POSITION_ORDER.filter(pos=>POS_MAP[pos].includes(style));
+}
+
 const STATS = [
     "決定力", "ショートパス", "突破力", "タックル", "ジャンプ", "走力",
     "キック力", "ロングパス", "キープ力", "パスカット", "コンタクト", "敏捷性",
@@ -32,15 +113,18 @@ const GK_MAP = {
 
 // 正式名称でのポジション定義
 const POS_MAP = {
-    "GK": ["スイーパーGK", "オーソドックスGK"],
-    "CB": ["組立CB", "ストッパー", "スプリントCB"],
-    "FB(RB/LB)": ["守備的FB", "攻撃的FB", "クリエイティブFB"],
-    "DM": ["ハードマーカー", "セントラルMF", "パサー"],
-    "AM": ["セントラルMF", "パサー", "アタッカー"],
-    "WM(RM/LM)": ["ドリブラー", "サイドアタッカー", "ワイドストライカー"],
-    "WF(RW/LW)": ["ドリブラー", "サイドアタッカー", "ワイドストライカー"],
-    "CF": ["ポストプレーヤー", "ラインブレーカー", "ストライカー"]
+    "GK": ["オーソドックスGK", "スイーパーGK"],
+    "CB": ["ストッパー", "組立CB", "スプリントCB", "ハードマーカー"],
+    "FB(RB/LB)": ["攻撃的FB", "守備的FB", "クリエイティブFB", "ウィングバック"],
+    "DM": ["パサー", "セントラルMF", "チャンスメーカー", "ボックストゥボックス", "ハードマーカー"],
+    "AM": ["アタッカー", "ナンバー10", "パサー", "セントラルMF", "チャンスメーカー"],
+    "WM(RM/LM)": ["サイドアタッカー", "ドリブラー", "ウィングバック"],
+    "WF(RW/LW)": ["サイドアタッカー", "ドリブラー", "ワイドストライカー", "カットインシューター"],
+    "CF": ["ストライカー", "ラインブレーカー", "ポストプレーヤー", "ボックスストライカー", "スペーススナッチャー"]
 };
+
+const FILTER_POSITION_ORDER = ["CF", "WF(RW/LW)", "AM", "WM(RM/LM)", "DM", "CB", "FB(RB/LB)", "GK"];
+const orderedPlayStyles = () => [...new Set(FILTER_POSITION_ORDER.flatMap(p => POS_MAP[p]))];
 
 // ポジション選択時、有効となるボーナス名称の包含定義
 const POS_BONUS_MAPPING = {
@@ -68,7 +152,14 @@ const STYLE_ICONS = {
     "オーソドックスGK": "OGK",
     "スプリントCB": "SCB",
     "クリエイティブFB": "CFB",
-    "ワイドストライカー": "WST"
+    "ワイドストライカー": "WST",
+    "ボックスストライカー": "BST",
+    "スペーススナッチャー": "SPS",
+    "カットインシューター": "CUT",
+    "ナンバー10": "No10",
+    "チャンスメーカー": "CMK",
+    "ボックストゥボックス": "BTB",
+    "ウィングバック": "WGB"
 };
 
 // ポジションごとのグループ分け
@@ -114,6 +205,7 @@ let selectedTargetSkills = [];
 let selectedTargetAbilities = [];
 
 let profiles = {};
+let creditsDB = [];
 let infoDB = null; // お知らせデータ
 
 // --- グローバル変数 (追加) ---
@@ -196,7 +288,14 @@ const OVR_WEIGHTS = {
     "SGK": { "セービング":26, "反応速度":26, "1対1":26, "ショートパス":26, "ロングパス":26, "キック精度":20, "突破力":1, "キープ力":1, "ボールタッチ":1, "決定力":1, "キック力":1, "冷静さ":1, "タックル":0, "パスカット":0, "マーク":12, "ジャンプ":12, "コンタクト":4, "スタミナ":8, "走力":8, "敏捷性":8 },
     "SCB": { "決定力":1, "キック力":1, "冷静さ":1, "ショートパス":8, "ロングパス":8, "キック精度":8, "突破力":1, "キープ力":1, "ボールタッチ":1, "タックル":32, "パスカット":24, "マーク":24, "ジャンプ":20, "コンタクト":20, "スタミナ":14, "走力":24, "敏捷性":12 },
     "CFB": { "決定力":1, "キック力":1, "冷静さ":1, "ショートパス":24, "ロングパス":24, "キック精度":24, "突破力":4, "キープ力":4, "ボールタッチ":24, "タックル":12, "パスカット":12, "マーク":12, "ジャンプ":2, "コンタクト":3, "スタミナ":16, "走力":16, "敏捷性":20 },
-    "WST": { "決定力":32, "キック力":14, "冷静さ":32, "ショートパス":4, "ロングパス":4, "キック精度":4, "突破力":24, "キープ力":20, "ボールタッチ":16, "タックル":1, "パスカット":1, "マーク":1, "ジャンプ":3, "コンタクト":4, "スタミナ":4, "走力":16, "敏捷性":20 }
+    "WST": { "決定力":32, "キック力":14, "冷静さ":32, "ショートパス":4, "ロングパス":4, "キック精度":4, "突破力":24, "キープ力":20, "ボールタッチ":16, "タックル":1, "パスカット":1, "マーク":1, "ジャンプ":3, "コンタクト":4, "スタミナ":4, "走力":16, "敏捷性":20 },
+    "BST": {"決定力": 24, "キック力": 24, "冷静さ": 24, "ショートパス": 8, "ロングパス": 6, "キック精度": 6, "突破力": 8, "キープ力": 20, "ボールタッチ": 16, "タックル": 1, "パスカット": 1, "マーク": 1, "ジャンプ": 16, "コンタクト": 16, "スタミナ": 12, "走力": 8, "敏捷性": 9},
+    "SPS": {"決定力": 26, "キック力": 12, "冷静さ": 16, "ショートパス": 12, "ロングパス": 6, "キック精度": 10, "突破力": 16, "キープ力": 16, "ボールタッチ": 20, "タックル": 1, "パスカット": 1, "マーク": 1, "ジャンプ": 2, "コンタクト": 4, "スタミナ": 8, "走力": 20, "敏捷性": 29},
+    "CUT": {"決定力": 20, "キック力": 10, "冷静さ": 10, "ショートパス": 16, "ロングパス": 8, "キック精度": 12, "突破力": 28, "キープ力": 26, "ボールタッチ": 19, "タックル": 1, "パスカット": 1, "マーク": 1, "ジャンプ": 4, "コンタクト": 4, "スタミナ": 8, "走力": 16, "敏捷性": 16},
+    "No10": {"決定力": 12, "キック力": 14, "冷静さ": 8, "ショートパス": 24, "ロングパス": 12, "キック精度": 24, "突破力": 20, "キープ力": 24, "ボールタッチ": 24, "タックル": 1, "パスカット": 1, "マーク": 1, "ジャンプ": 2, "コンタクト": 3, "スタミナ": 6, "走力": 4, "敏捷性": 20},
+    "BTB": {"決定力": 4, "キック力": 4, "冷静さ": 4, "ショートパス": 12, "ロングパス": 10, "キック精度": 8, "突破力": 10, "キープ力": 10, "ボールタッチ": 8, "タックル": 16, "パスカット": 16, "マーク": 12, "ジャンプ": 8, "コンタクト": 14, "スタミナ": 32, "走力": 16, "敏捷性": 16},
+    "CMK": {"決定力": 6, "キック力": 10, "冷静さ": 8, "ショートパス": 24, "ロングパス": 24, "キック精度": 32, "突破力": 8, "キープ力": 12, "ボールタッチ": 20, "タックル": 4, "パスカット": 4, "マーク": 4, "ジャンプ": 8, "コンタクト": 8, "スタミナ": 16, "走力": 4, "敏捷性": 8},
+    "WGB": {"決定力": 1, "キック力": 1, "冷静さ": 1, "ショートパス": 20, "ロングパス": 20, "キック精度": 20, "突破力": 12, "キープ力": 12, "ボールタッチ": 16, "タックル": 15, "パスカット": 15, "マーク": 15, "ジャンプ": 2, "コンタクト": 2, "スタミナ": 16, "走力": 16, "敏捷性": 16}
 };
 
 // シミュレーター用モード定数
@@ -292,5 +391,12 @@ const NATION_REGIONS = {
     "北中米カリブ海": ["アメリカ", "コスタリカ", "ジャマイカ", "スリナム"]
 };
 const ALL_NATIONS = Object.values(NATION_REGIONS).flat();
+
+// シミュレーターと絞り込みで登録済みの国籍ボーナスを共用する。
+function getPresentBonusNations() {
+    const present = new Set(cardsDB.flatMap(card => card.bonuses?.length
+        ? card.bonuses.map(b => b.type) : [card.bonus_type]));
+    return ALL_NATIONS.filter(nation => present.has(nation));
+}
 
 let selectedNation = null;

@@ -2275,57 +2275,5 @@
     ],
     "additional_effect": [],
     "note": ""
-  },
-  {
-    "name": "言語化シュート",
-    "rarity": "Silver",
-    "formation_condition": [],
-    "area": [
-      0,
-      1,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0
-    ],
-    "skill_type": "シュート",
-    "situation": [],
-    "params": [
-      {
-        "stat": "決定力",
-        "values": [
-          7.5,
-          8,
-          8.5,
-          9,
-          9.5
-        ]
-      },
-      {
-        "stat": "キック力",
-        "values": [
-          7.5,
-          8,
-          8.5,
-          9,
-          9.5
-        ]
-      },
-      {
-        "stat": "コンタクト",
-        "values": [
-          7.5,
-          8,
-          8.5,
-          9,
-          9.5
-        ]
-      }
-    ],
-    "additional_effect": [],
-    "note": ""
   }
 ]

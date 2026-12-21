@@ -22,7 +22,7 @@ messaging.onBackgroundMessage(function(payload) {
   // 通常はFirebaseコンソールからの送信時に自動で適用されます。
 });
 
-const CACHE_NAME = 'tra-sim-v2.9.2'; // 更新時はここを変更すると確実です
+const CACHE_NAME = 'tra-sim-v3.0.0'; // 更新時はここを変更すると確実です
 const ASSETS = [
   './',
   './index.html',
@@ -36,7 +36,8 @@ const ASSETS = [
   './js/ui_manager.js',
   './data/cards.json',
   './data/skills.json',
-  './data/abilities.json'
+  './data/abilities.json',
+  './data/credits.json'
 ];
 
 self.addEventListener('install', (e) => {

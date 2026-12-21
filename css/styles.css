@@ -1,15 +1,25 @@
-:root { 
-    --primary: #00f2ff; 
-    --accent: #22c55e; 
-    --bg: #0f172a; 
-    --header-bg: #1e293b;
-    --card-bg: #1e293b;
-    --text: #f1f5f9; 
-    --tray-bg: #0f172a;
-    --border: #334155;
-    --skill: #fbbf24; 
-    --ability: #a78bfa; 
-    --gk: #f97316; 
+:root {
+    --primary: #91BAFA;
+    --on-primary: #142944;
+    --accent: var(--primary);
+    --bg: #11161D;
+    --header-bg: #191F28;
+    --card-bg: #1B242F;
+    --surface: #222E3D;
+    --image-bg: #131A24;
+    --text: #EEF4FA;
+    --muted: #B2C3D6;
+    --tab: #303E51;
+    --selected: #2C3D54;
+    --tray-bg: var(--card-bg);
+    --border: #36475A;
+    --input-border: #91A3BA;
+    --skill: #fbbf24;
+    --ability: #a78bfa;
+    --gk: #f97316;
+    --header-height: 60px;
+    accent-color: var(--primary);
+    color-scheme: dark;
 }
 
 body { 
@@ -17,17 +27,108 @@ body {
     background: var(--bg); 
     color: var(--text); 
     margin: 0; 
-    padding-top: 60px; /* Header height */
-    padding-bottom: 120px; /* Tray height space */
+    padding-top: var(--header-height);
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
+
+/* ピッチの線は作業領域の後ろに固定し、操作やページ幅に影響させない */
+body:is([data-view="database"], [data-view="sim"]) #mainContainer {
+    isolation: isolate;
+}
+body:is([data-view="database"], [data-view="sim"]) #mainContainer::before {
+    --line: rgba(178, 195, 214, .19);
+    --hline: linear-gradient(var(--line), var(--line));
+    --area: 16%;
+    content: "";
+    position: fixed;
+    z-index: -1;
+    pointer-events: none;
+    width: clamp(540px, 83vw, 1240px);
+    height: clamp(360px, 68vh, 650px);
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) rotate(-11deg);
+    border: 1px solid var(--line);
+    background:
+        var(--hline) center / 1px 100%,
+        radial-gradient(circle, transparent 0 59px, var(--line) 59px 60px, transparent 60px) center / 100% 100%,
+        var(--hline) left 0 top 25% / var(--area) 1px,
+        var(--hline) left 0 bottom 25% / var(--area) 1px,
+        var(--hline) left var(--area) center / 1px 50%,
+        var(--hline) right 0 top 25% / var(--area) 1px,
+        var(--hline) right 0 bottom 25% / var(--area) 1px,
+        var(--hline) right var(--area) center / 1px 50%;
+    background-repeat: no-repeat;
+}
+.app-header .mode-switch-container { flex-shrink: 0; }
+.app-header .mode-btn { white-space: nowrap; }
+.app-header .header-tools, .app-header .search-bar { min-width: 0; }
+.app-header .header-tools { gap: 6px; margin-right: 0; }
+.app-header .search-bar { margin: 0; }
+.app-header .search-bar input { padding-right: 10px; }
+.app-header .search-bar input:not(:placeholder-shown) { padding-right: 28px; }
+.app-header .db-search-tool {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: .76rem;
+    white-space: nowrap;
+}
+.app-header .db-search-tool i { margin-right: .35em; }
+#btnModeSim { display: none; }
+@media (min-width: 769px) {
+    #btnModeSim { display: block; }
+}
+@media (max-width: 768px) {
+    body:not([data-view="database"]) .app-header .mode-switch-container,
+    body[data-sim-selecting="true"] .app-header .mode-switch-container { display: none; }
+    body:is([data-view="database"], [data-view="sim"]) #mainContainer::before {
+        width: 120vw;
+        height: 61vh;
+        left: 40%;
+    }
+}
+@media (max-width: 520px) {
+    body[data-view="database"] { --header-height: 98px; }
+    body[data-view="database"]:not([data-sim-selecting="true"]) .app-header {
+        flex-wrap: wrap;
+        align-content: center;
+        row-gap: 5px;
+    }
+    body[data-view="database"]:not([data-sim-selecting="true"]) .app-header .header-tools {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+    body[data-sim-selecting="true"] .app-header .header-tools {
+        display: grid !important;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        margin-left: 0;
+    }
+    body[data-sim-selecting="true"] .header-tools .search-bar { grid-column: 2 / -1; }
+    body[data-sim-selecting="true"] #btnViewType { grid-column: 2; justify-self: end; }
+    .app-header .db-search-tool, #btnSelectMode, #btnViewType { padding-inline: 6px; }
+    .app-header .search-bar input { padding-left: 27px; font-size: .78rem; }
+    .app-header .search-icon { left: 8px; }
+    .bulk-action-bar { flex-wrap: wrap; gap: 6px; padding-inline: 8px; }
+    .bulk-tools { flex-wrap: wrap; gap: 4px; }
+}
+:focus-visible, .chk-btn input:focus-visible + label, .chip-check input:focus-visible + label {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+input[type="checkbox"]:not(.chk-btn input, .chip-check input) { width: auto; }
+body[data-view="database"][data-sim-selecting="true"] { padding-bottom: 20px; }
+
+
 
 /* Header */
 .app-header {
     position: fixed; top: 0; left: 0; width: 100%;
-    height: 60px;
+    height: var(--header-height);
+    color: #F2F6FB;
     background: var(--header-bg);
     border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center;
     padding: 0 10px; box-sizing: border-box;
     z-index: 1000;
 }
@@ -35,13 +136,13 @@ body {
     flex: 1; margin: 0 10px; position: relative;
 }
 .search-bar input {
-    width: 100%; background: #0f172a; border: 1px solid var(--border);
+    width: 100%; background: var(--card-bg); border: 1px solid var(--input-border);
     padding: 8px 10px 8px 35px; border-radius: 20px; color: #fff;
     box-sizing: border-box;
 }
 .search-icon {
     position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-    color: #64748b; font-size: 0.8rem;
+    color: var(--muted); font-size: 0.8rem;
 }
 .icon-btn {
     background: none; border: none; color: #fff; font-size: 1.2rem; cursor: pointer; padding: 5px 10px;
@@ -65,9 +166,9 @@ body {
 }
 .drawer-item {
     display: block; padding: 15px 20px; color: #fff; text-decoration: none;
-    border-bottom: 1px solid #334155; transition: background 0.2s; cursor: pointer;
+    border-bottom: 1px solid var(--border); transition: background 0.2s; cursor: pointer;
 }
-.drawer-item:hover, .drawer-item.active { background: rgba(0, 242, 255, 0.1); color: var(--primary); }
+.drawer-item:hover, .drawer-item.active { background: var(--selected); color: var(--primary); }
 .drawer-item i { margin-right: 10px; width: 20px; text-align: center; }
 
 /* Views */
@@ -87,7 +188,7 @@ body {
 }
 .db-card:active { transform: scale(0.98); }
 .db-card.fav { border-color: #ec4899; box-shadow: 0 0 5px rgba(236, 72, 153, 0.3); }
-.db-card-img { width: 100%; aspect-ratio: 3/4; object-fit: cover; background: #000; display: block; }
+.db-card-img { width: 100%; aspect-ratio: 3/4; object-fit: cover; background: var(--image-bg); display: block; }
 .db-info { padding: 5px; font-size: 0.75rem; }
 .db-name { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-badges { display: flex; gap: 3px; margin-top: 3px; flex-wrap: wrap; }
@@ -101,25 +202,62 @@ body {
 }
 .db-card.fav .fav-icon { display: block; }
 
-/* Bottom Tray */
+/* 比較リスト */
 .tray-container {
-    position: fixed; bottom: 0; left: 0; width: 100%;
-    background: var(--tray-bg); border-top: 1px solid var(--primary);
-    z-index: 900; box-shadow: 0 -5px 15px rgba(0,0,0,0.5);
-    transform: translateY(calc(100% - 30px)); /* Handle only visible */
-    transition: transform 0.3s ease;
+    --tray-offset: 12px;
+    position: fixed;
+    inset: auto max(var(--tray-offset), env(safe-area-inset-right)) max(var(--tray-offset), env(safe-area-inset-bottom)) auto;
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--tray-offset));
+    box-sizing: border-box;
+    background: var(--tray-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    z-index: 900;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .4);
 }
-.tray-container.open { transform: translateY(0); }
-.tray-handle {
-    height: 30px; background: rgba(0, 242, 255, 0.1);
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0 15px; cursor: pointer; color: var(--primary); font-size: 0.8rem;
+.tray-handle { display: flex; gap: 6px; justify-content: flex-end; padding: 6px; }
+.tray-handle button { min-height: 34px; padding-inline: 10px; }
+#trayToggle, #trayReset { background: var(--surface); color: var(--text); }
+#trayToggle i { margin-left: .3em; }
+.tray-container.open #trayToggle i { transform: rotate(180deg); }
+.tray-container button:disabled { opacity: .55; cursor: default; }
+.tray-content { width: min(320px, calc(100vw - 2 * var(--tray-offset) - 18px)); padding: 0 8px 8px; }
+.tray-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 0; font-size: .75rem; color: var(--muted); }
+.tray-list {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: start;
+    gap: 4px;
+    min-height: 55px;
+    padding: 5px;
+    border: 1px dashed var(--input-border);
+    border-radius: 6px;
 }
-.tray-content { padding: 10px; display: flex; gap: 10px; overflow-x: auto; align-items: center; height: 80px;}
-.tray-list { display: flex; gap: 5px; flex: 1; min-height: 50px; border: 1px dashed #444; border-radius: 6px; padding: 5px; align-items: center; }
-.tray-item { position: relative; cursor: pointer; }
-.tray-item img { width: 50px; height: 65px; border-radius: 4px; object-fit: cover; border: 1px solid #555; }
-.tray-placeholder { color:#666; font-size:0.8rem; margin: auto; }
+.tray-item { position: relative; min-width: 0; }
+.tray-detail { width: 100%; padding: 0; background: var(--surface); color: var(--text); cursor: pointer; border: 1px solid var(--border); border-radius: 4px; }
+.tray-detail img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; }
+.tray-detail span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .67rem; padding: 2px; }
+.tray-remove {
+    position: absolute;
+    top: 0;
+    right: 0;
+    padding: 0;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--input-border);
+    border-radius: 5px;
+    background: var(--image-bg);
+    color: var(--text);
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+.tray-placeholder { grid-column: 1 / -1; margin: auto; color: var(--muted); font-size: .75rem; }
+.tray-container.adding { outline: 2px solid var(--primary); }
+.tray-container.adding .tray-list { background: var(--selected); border-color: var(--primary); }
+.tray-container.removing { outline: 2px dashed var(--input-border); }
+
+
 
 /* Modal & Common */
 .modal-overlay {
@@ -129,7 +267,7 @@ body {
 }
 .modal-content {
     background: var(--card-bg); width: 90%; max-width: 500px; max-height: 90vh;
-    border-radius: 10px; border: 1px solid #334155; display: flex; flex-direction: column;
+    border-radius: 10px; border: 1px solid var(--border); display: flex; flex-direction: column;
 }
 
 .modal-body {
@@ -147,58 +285,55 @@ body {
 /* Buttons */
 .btn { padding: 10px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; width: 100%; box-sizing: border-box; }
 .btn-sm { width: auto; padding: 4px 8px; font-size: 0.75rem; }
-.btn-primary { background: var(--primary); color: #000; }
-.btn-accent { background: var(--accent); color: #fff; }
-.btn-icon { background: #334155; padding: 10px; flex: 1; border-radius: 6px; border: none; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 0.7rem; }
+.btn-primary, .btn-accent { background: var(--primary); color: var(--on-primary); }
+.btn-icon { background: var(--surface); padding: 10px; flex: 1; border-radius: 6px; border: none; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 0.7rem; }
 .btn-icon.active { background: #ec4899; color: white; }
 .btn-icon i { font-size: 1.2rem; }
 
 /* Sim/Form Elements */
-.card-box { background: var(--card-bg); padding: 15px; border-radius: 10px; margin-bottom: 15px; border: 1px solid #334155; }
-input, textarea, select { background: #000; border: 1px solid #334155; color: #fff; padding: 8px; border-radius: 6px; width: 100%; box-sizing: border-box; }
+.card-box { background: var(--card-bg); padding: 15px; border-radius: 10px; margin-bottom: 15px; border: 1px solid var(--border); }
+input, textarea, select { background: var(--card-bg); border: 1px solid var(--input-border); color: var(--text); padding: 8px; border-radius: 6px; width: 100%; box-sizing: border-box; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; }
 .tag { font-size: 0.65rem; padding: 2px 6px; border-radius: 4px; margin-right: 5px; }
 .tag-skill { background: var(--skill); color: #000; }
 .tag-ability { background: var(--ability); color: #fff; }
 
 /* UI Parts from previous styles */
-.condition-selector { display: flex; gap: 2px; background: #000; padding: 2px; border-radius: 8px; border: 1px solid #334155; margin-top: 5px; }
-.cond-btn { flex: 1; background: transparent; border: none; color: #94a3b8; padding: 8px 0; font-size: 0.75rem; cursor: pointer; border-radius: 6px; transition: 0.2s; }
-.cond-btn.active { background: var(--accent); color: #fff; font-weight: bold; }
+.condition-selector { display: flex; gap: 2px; background: var(--image-bg); padding: 2px; border-radius: 8px; border: 1px solid var(--border); margin-top: 5px; }
+.cond-btn { flex: 1; background: transparent; border: none; color: var(--muted); padding: 8px 0; font-size: 0.75rem; cursor: pointer; border-radius: 6px; transition: 0.2s; }
+.cond-btn.active { background: var(--accent); color: var(--on-primary); font-weight: bold; }
 .pos-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 15px; }
-.pos-chip { padding: 12px 0; border-radius: 4px; background: #1e293b; border: 1px solid #334155; color: #f1f5f9; font-size: 0.8rem; font-weight: bold; text-align: center; cursor: pointer; transition: 0.2s; }
-.pos-chip.active[data-group="gk"] { background: #9a4710; border-color: #f97316; }
-.pos-chip.active[data-group="df"] { background: #1e40af; border-color: #3b82f6; }
-.pos-chip.active[data-group="mf"] { background: #166534; border-color: #22c55e; }
-.pos-chip.active[data-group="fw"] { background: #991b1b; border-color: #ef4444; }
+.pos-chip { padding: 12px 0; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); color: var(--text); font-size: 0.8rem; font-weight: bold; text-align: center; cursor: pointer; transition: 0.2s; }
+.pos-chip.active { background: var(--selected); border-color: var(--primary); color: var(--text); }
+
 .style-grid { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 10px; max-height: 400px; overflow-y: auto; }
-.style-card { display: flex; align-items: center; background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 8px 12px; cursor: pointer; transition: 0.2s; }
-.style-card.active { border-color: var(--primary); background: rgba(0, 242, 255, 0.15); }
-.style-card img { width: 32px; height: 32px; object-fit: contain; margin-right: 12px; background: #0f172a; border-radius: 4px; padding: 2px; }
-.slot-active { border: 2px solid var(--primary); background: rgba(0,242,255,0.1); }
+.style-card { display: flex; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; cursor: pointer; transition: 0.2s; }
+.style-card.active { border-color: var(--primary); background: var(--selected); }
+.style-card img { width: 32px; height: 32px; object-fit: contain; margin-right: 12px; background: var(--image-bg); border-radius: 4px; padding: 2px; }
+.slot-active { border: 2px solid var(--primary); background: rgba(145, 186, 250, 0.1); }
 .slot-empty { border: 2px dashed #444; }
-.list-item { background: #1e293b; margin-bottom: 5px; padding: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #334155; }
-.btn-edit { padding: 4px 8px; border-radius: 4px; border: none; cursor: pointer; font-size: 0.7rem; color: white; background: #3b82f6; }
+.list-item { background: var(--surface); margin-bottom: 5px; padding: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border); }
+.btn-edit { padding: 4px 8px; border-radius: 4px; border: none; cursor: pointer; font-size: 0.7rem; color: var(--on-primary); background: var(--primary); }
 .area-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; width: 120px; margin-top: 5px; }
 .area-cell { height: 35px; background: #444; cursor: pointer; border: 1px solid #555; }
 .area-cell.active { background: var(--skill); border: 1px solid white; }
-#admin-status { display: none; position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.8); color: #00f2ff; padding: 8px 15px; border-radius: 20px; font-size: 0.8rem; z-index: 1000; border: 1px solid #00f2ff; pointer-events: none; }
+#admin-status { display: none; position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.8); color: var(--primary); padding: 8px 15px; border-radius: 20px; font-size: 0.8rem; z-index: 1000; border: 1px solid var(--primary); pointer-events: none; }
 
 /* --- Phase 2 追加スタイル --- */
 
 /* Filter Chips */
 .filter-section { margin-bottom: 15px; }
-.filter-section label { display: block; font-size: 0.8rem; color: #94a3b8; margin-bottom: 5px; }
+.filter-section label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 5px; }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-check { position: relative; }
 .chip-check input { position: absolute; opacity: 0; width: 0; height: 0; }
 .chip-check label {
-    display: inline-block; padding: 6px 12px; background: #334155; 
-    border-radius: 20px; font-size: 0.8rem; color: #ccc; cursor: pointer; 
+    display: inline-block; padding: 6px 12px; background: var(--surface);
+    border-radius: 20px; font-size: 0.8rem; color: var(--muted); cursor: pointer;
     transition: 0.2s; border: 1px solid transparent;
 }
 .chip-check input:checked + label {
-    background: rgba(0, 242, 255, 0.2); color: var(--primary); 
+    background: rgba(145, 186, 250, 0.2); color: var(--primary);
     border-color: var(--primary); font-weight: bold;
 }
 
@@ -209,18 +344,18 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
     white-space: nowrap;
 }
 .comp-table th, .comp-table td {
-    padding: 8px 5px; border-bottom: 1px solid #334155; border-right: 1px solid #334155;
+    padding: 8px 5px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border);
 }
 .comp-table th:first-child, .comp-table td:first-child {
-    position: sticky; left: 0; background: #1e293b; z-index: 10;
-    border-right: 2px solid #475569; font-weight: bold; color: #94a3b8;
+    position: sticky; left: 0; background: var(--surface); z-index: 10;
+    border-right: 2px solid var(--border); font-weight: bold; color: var(--muted);
     min-width: 80px; text-align: left; padding-left: 10px;
 }
 .comp-table thead th {
-    position: sticky; top: 0; background: #0f172a; z-index: 20;
-    border-bottom: 2px solid #475569; padding-top: 10px; padding-bottom: 10px;
+    position: sticky; top: 0; background: var(--card-bg); z-index: 20;
+    border-bottom: 2px solid var(--border); padding-top: 10px; padding-bottom: 10px;
 }
-.comp-table thead th:first-child { z-index: 30; background: #0f172a; }
+.comp-table thead th:first-child { z-index: 30; background: var(--card-bg); }
 
 /* Comparison Header Card */
 .comp-card-header img {
@@ -231,7 +366,7 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
 
 /* Comparison Highlight */
 .comp-val { font-family: monospace; font-size: 0.9rem; }
-.comp-win { color: var(--primary); font-weight: bold; background: rgba(0,242,255,0.1); }
+.comp-win { color: var(--primary); font-weight: bold; background: rgba(145, 186, 250, 0.1); }
 .comp-best { color: #fbbf24; font-weight: bold; text-decoration: underline; } /* 全体ベスト */
 
 /* --- Phase 2.5 追加・修正スタイル --- */
@@ -246,7 +381,7 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
 
 /* Detailed Filter Modal Layout */
 .filter-group {
-    margin-bottom: 15px; border-bottom: 1px dashed #334155; padding-bottom: 10px;
+    margin-bottom: 15px; border-bottom: 1px dashed var(--border); padding-bottom: 10px;
 }
 .filter-group-title {
     font-size: 0.8rem; color: var(--primary); font-weight: bold; margin-bottom: 8px;
@@ -283,11 +418,11 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
     justify-content: center;
     width: 100%;
     padding: 10px 4px; /* タップ領域を拡大 */
-    background: #1e293b; /* 暗めの背景 */
-    border: 1px solid #475569;
+    background: var(--surface); /* 暗めの背景 */
+    border: 1px solid var(--border);
     border-radius: 6px;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--muted);
     cursor: pointer;
     text-align: center;
     transition: all 0.2s ease;
@@ -298,19 +433,19 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
 
 /* 選択時のスタイル：視認性を高める */
 .chk-btn input:checked + label {
-    background: var(--primary); /* シアン色背景 */
-    color: #000; /* 黒文字 */
+    background: var(--primary);
+    color: var(--on-primary);
     border-color: var(--primary);
     font-weight: bold;
-    box-shadow: 0 0 8px rgba(0, 242, 255, 0.4);
+    box-shadow: none;
 }
 
-/* パラメータ選択時はアクセントカラー（緑）にする場合 */
+/* パラメータ選択 */
 .chk-btn.param input:checked + label {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.4);
+    color: var(--on-primary);
+    box-shadow: none;
 }
 
 /* モーダル内の閉じるボタン等の配置調整 */
@@ -319,8 +454,8 @@ input, textarea, select { background: #000; border: 1px solid #334155; color: #f
     justify-content: space-between;
     align-items: center;
     padding: 15px;
-    background: #1e293b;
-    border-bottom: 1px solid #334155;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
 }
 
 /* トレイが非表示の時の下部余白調整 */
@@ -331,7 +466,7 @@ body:not([data-view="database"]) {
 /* --- Header Mode Switch --- */
 .mode-switch-container {
     display: flex;
-    background: #0f172a;
+    background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: 20px;
     overflow: hidden;
@@ -340,7 +475,7 @@ body:not([data-view="database"]) {
 .mode-btn {
     background: transparent;
     border: none;
-    color: #64748b;
+    color: var(--muted);
     padding: 6px 12px;
     font-size: 0.75rem;
     cursor: pointer;
@@ -348,8 +483,9 @@ body:not([data-view="database"]) {
     transition: 0.2s;
 }
 .mode-btn.active {
-    background: var(--primary);
-    color: #000;
+    background: var(--tab);
+    color: #F0F6FE;
+    box-shadow: inset 0 -2px var(--primary);
 }
 
 /* --- List View Styles --- */
@@ -388,7 +524,7 @@ body:not([data-view="database"]) {
 }
 .card-grid-list .list-stats {
     font-size: 0.7rem;
-    color: #ccc;
+    color: var(--muted);
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
@@ -402,15 +538,15 @@ body:not([data-view="database"]) {
     display: flex;
     gap: 5px;
     margin-bottom: 10px;
-    background: #0f172a;
+    background: var(--card-bg);
     padding: 5px;
     border-radius: 6px;
     overflow-x: auto;
 }
 .lvl-btn {
     flex: 1;
-    background: #334155;
-    border: 1px solid #475569;
+    background: var(--surface);
+    border: 1px solid var(--border);
     color: #fff;
     padding: 6px 0;
     border-radius: 4px;
@@ -420,7 +556,7 @@ body:not([data-view="database"]) {
 }
 .lvl-btn.active {
     background: var(--primary);
-    color: #000;
+    color: var(--on-primary);
     border-color: var(--primary);
     font-weight: bold;
 }
@@ -428,14 +564,14 @@ body:not([data-view="database"]) {
 /* --- Modal Tabs --- */
 .modal-tab-header {
     display: flex;
-    background: #1e293b;
-    border-bottom: 1px solid #334155;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
     padding: 0 10px;
 }
 .modal-tab-btn {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--muted);
     padding: 12px 15px;
     font-weight: bold;
     cursor: pointer;
@@ -471,21 +607,21 @@ body:not([data-view="database"]) {
     flex: 1; /* 横幅いっぱいに広げる */
     font-size: 0.7rem; /* 文字サイズ拡大 */
     border: 1px solid #444;
-    background: #0f172a;
-    color: #ccc;
+    background: var(--card-bg);
+    color: var(--muted);
     cursor: pointer;
     border-radius: 4px; /* 丸みを追加 */
     margin: 0 1px;
 }
 .comp-lvl-btn.active {
     background: var(--primary);
-    color: #000;
+    color: var(--on-primary);
     border-color: var(--primary);
     font-weight: bold;
 }
 .comp-lvl-btn.active {
     background: var(--primary);
-    color: #000;
+    color: var(--on-primary);
     border-color: var(--primary);
 }
 
@@ -520,24 +656,17 @@ body:not([data-view="database"]) {
 
 /* --- Phase 3 追加スタイル --- */
 
-/* MyCardsモード時の未所持カード表現 */
-body[data-view="database"] .db-card.unowned {
-    opacity: 0.6;
-    filter: grayscale(0.8);
-    border: 1px dashed #444;
-}
-/* 所持カードは少し明るく */
-body[data-view="database"] .db-card.owned {
-    border-color: var(--accent);
-    box-shadow: 0 0 5px rgba(34, 197, 94, 0.2);
-}
+/* 所持状態はラベルと枠で示し、画像の色を保つ */
+body[data-app-mode="mycards"] .db-card.unowned { border-style: dashed; }
+.db-card.owned { border-color: var(--input-border); }
+.db-card.fav { border-color: #ec4899; }
 
 /* 育成スライダー周辺 */
 .level-slider-container {
-    background: #0f172a;
+    background: var(--card-bg);
     padding: 10px;
     border-radius: 6px;
-    border: 1px solid #334155;
+    border: 1px solid var(--border);
     margin-bottom: 10px;
 }
 .level-control-row {
@@ -561,26 +690,6 @@ body[data-view="database"] .db-card.owned {
     display: flex;
     gap: 10px;
     margin-bottom: 10px;
-}
-
-/* --- Phase 3 修正スタイル --- */
-
-/* 未所持カード表現: MyCardsモード時のみ適用 */
-body[data-app-mode="mycards"] .db-card.unowned {
-    opacity: 0.6;
-    filter: grayscale(0.8);
-    border: 1px dashed #444;
-}
-/* Viewモード(図鑑)では未所持でもフルカラー (通常のスタイルを維持) */
-body[data-app-mode="view"] .db-card.unowned {
-    opacity: 1;
-    filter: none;
-}
-
-/* 所持カード共通スタイル */
-.db-card.owned {
-    border-color: var(--accent);
-    box-shadow: 0 0 5px rgba(34, 197, 94, 0.2);
 }
 
 /* --- モーダル改善 --- */
@@ -613,10 +722,10 @@ body[data-app-mode="view"] .db-card.unowned {
 
 /* スライダー操作系 */
 .level-slider-container {
-    background: #0f172a;
+    background: var(--card-bg);
     padding: 10px;
     border-radius: 6px;
-    border: 1px solid #334155;
+    border: 1px solid var(--border);
     margin-bottom: 10px;
 }
 .level-control-row {
@@ -645,7 +754,7 @@ body[data-app-mode="view"] .db-card.unowned {
     transform: translateY(-50%);
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--muted);
     cursor: pointer;
     font-size: 0.9rem;
     padding: 5px;
@@ -675,7 +784,7 @@ body[data-select-mode="true"] .db-card {
 /* 選択されたカード */
 .db-card.bulk-selected {
     border: 2px solid var(--primary) !important;
-    box-shadow: 0 0 8px var(--primary), inset 0 0 10px rgba(0, 242, 255, 0.3);
+    background: var(--selected);
     position: relative;
 }
 /* 選択チェックマーク */
@@ -696,14 +805,14 @@ body[data-select-mode="true"] .db-card {
 /* 一括操作バー (下部固定) */
 .bulk-action-bar {
     position: fixed; bottom: 0; left: 0; width: 100%;
-    background: #1e293b; border-top: 1px solid var(--primary);
+    background: var(--surface); border-top: 1px solid var(--primary);
     padding: 10px 15px; box-sizing: border-box;
     display: none; /* 初期非表示 */
     align-items: center; justify-content: space-between;
     z-index: 2000; /* トレイより上 */
     box-shadow: 0 -5px 15px rgba(0,0,0,0.5);
 }
-.bulk-action-bar.active {
+body[data-view="database"] .bulk-action-bar.active {
     display: flex;
 }
 .bulk-info {
@@ -723,9 +832,9 @@ body[data-select-mode="true"] .db-card {
     margin-top: 5px;
 }
 .tag-btn-select {
-    border: 1px solid #475569;
-    background: #1e293b;
-    color: #94a3b8;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
     padding: 6px 12px;
     border-radius: 20px;
     font-size: 0.75rem;
@@ -733,7 +842,7 @@ body[data-select-mode="true"] .db-card {
     transition: 0.2s;
 }
 .tag-btn-select:hover {
-    background: #334155;
+    background: var(--surface);
     color: #fff;
 }
 /* 選択状態: スキルは黄色系、アビリティは紫系 */
@@ -761,7 +870,6 @@ body[data-select-mode="true"] .db-card {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.6; /* 少し暗くする */
 }
 .slot-overlay {
     position: absolute;
@@ -831,10 +939,10 @@ body[data-select-mode="true"] .db-card {
 
 /* 空スロットのデザイン調整 */
 .slot-empty {
-    border: 2px dashed #444;
+    border: 2px dashed var(--border);
     font-size: 0.7rem;
-    color: #666;
-    background: rgba(0, 0, 0, 0.2);
+    color: var(--muted);
+    background: var(--card-bg);
 }
 
 /* 3. カード選択モーダル(Picker)のグリッド調整 */
@@ -862,7 +970,7 @@ body[data-select-mode="true"] .db-card {
     border: 1px solid #555;
     border-radius: 6px;
     overflow: hidden;
-    background: #000;
+    background: var(--image-bg);
     box-shadow: 0 2px 5px rgba(0,0,0,0.5);
     margin: 0 !important; /* 余計なマージン排除 */
 }
@@ -919,9 +1027,7 @@ body[data-select-mode="true"] .db-card {
 
 /* 選択モード中は特定のUIを非表示にしてブロックする */
 body[data-sim-selecting="true"] #btnDrawer,            /* ハンバーガー */
-body[data-sim-selecting="true"] .mode-switch-container,/* モード切替 */
 body[data-sim-selecting="true"] #btnSelectMode,        /* 一括選択 */
-body[data-sim-selecting="true"] #btnFilterOpen,        /* フィルタ */
 body[data-sim-selecting="true"] #compareTray           /* 比較トレイ */
 {
     display: none !important;
@@ -951,7 +1057,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     display: flex;
     justify-content: center;
     align-items: center;
-    background: #000;
+    background: var(--image-bg);
     border: 1px dashed #444;
     border-radius: 8px;
     padding: 10px;
@@ -986,7 +1092,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     font-size: 1.2rem;
     transition: 0.2s;
 }
-.nav-btn:hover { background: var(--primary); color: #000; }
+.nav-btn:hover { background: var(--primary); color: var(--on-primary); }
 .nav-btn.prev { left: -10px; }
 .nav-btn.next { right: -10px; }
 
@@ -1010,7 +1116,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     width: 100%;
     aspect-ratio: 3/4;
     object-fit: cover;
-    background: #000;
+    background: var(--image-bg);
 }
 .admin-card-tools {
     display: flex;
@@ -1054,7 +1160,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     gap: 3px;
     align-items: center;
     margin-bottom: 5px;
-    background: #1e293b;
+    background: var(--surface);
     padding: 5px;
     border-radius: 4px;
 }
@@ -1068,7 +1174,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     grid-template-columns: 1fr repeat(5, 1fr) 30px;
     gap: 3px;
     font-size: 0.65rem;
-    color: #94a3b8;
+    color: var(--muted);
     text-align: center;
     margin-bottom: 2px;
 }
@@ -1080,9 +1186,9 @@ body[data-sim-selecting="true"] .drawer-overlay {
 }
 .cond-select-btn {
     flex: 1;
-    background: #0f172a;
-    border: 1px solid #334155;
-    color: #94a3b8;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    color: var(--muted);
     padding: 8px 0;
     font-size: 0.7rem;
     cursor: pointer;
@@ -1122,7 +1228,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     display: flex;
     align-items: center;
     padding: 8px;
-    border-bottom: 1px solid #334155;
+    border-bottom: 1px solid var(--border);
     cursor: pointer;
     transition: background 0.2s;
 }
@@ -1159,8 +1265,8 @@ body[data-sim-selecting="true"] .drawer-overlay {
     width: 100%;
     padding: 8px;
     box-sizing: border-box;
-    background: #0f172a;
-    border: 1px solid #334155;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
     color: #fff;
     border-radius: 4px;
 }
@@ -1172,8 +1278,8 @@ body[data-sim-selecting="true"] .drawer-overlay {
     width: 100%;
     max-height: 200px;
     overflow-y: auto;
-    background: #1e293b;
-    border: 1px solid #475569;
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: 0 0 4px 4px;
     z-index: 1000;
     display: none; /* JSで制御 */
@@ -1182,7 +1288,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
 
 .skill-suggestion-item {
     padding: 8px;
-    border-bottom: 1px solid #334155;
+    border-bottom: 1px solid var(--border);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1190,7 +1296,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     font-size: 0.8rem;
 }
 .skill-suggestion-item:hover {
-    background: rgba(0, 242, 255, 0.1);
+    background: rgba(145, 186, 250, 0.1);
 }
 
 /* 選択済みスキルタグリスト */
@@ -1206,7 +1312,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
     align-items: center;
     justify-content: space-between;
     padding: 6px 10px;
-    background: #0f172a;
+    background: var(--card-bg);
     border-radius: 4px;
     border-left-width: 4px;
     border-left-style: solid;
@@ -1235,7 +1341,7 @@ body[data-sim-selecting="true"] .drawer-overlay {
 }
 
 /* 一括選択モード中はヘッダーのモード切替を無効化するスタイル */
-body[data-select-mode="true"] .mode-switch-container {
+body[data-view="database"][data-select-mode="true"] .app-header .mode-switch-container {
     opacity: 0.3;
     pointer-events: none;
 }
@@ -1297,9 +1403,9 @@ input, textarea, [contenteditable="true"] {
     font-size: 0.65rem;
     padding: 2px 6px;
     border-radius: 4px;
-    background: #0f172a;
+    background: var(--card-bg);
     border: 1px solid #444;
-    color: #ccc;
+    color: var(--muted);
     flex-shrink: 0;
 }
 .skill-tag-chip.bd-gold { border-color: #fbbf24; color: #fbbf24; background: rgba(251, 191, 36, 0.1); }
@@ -1320,9 +1426,9 @@ input, textarea, [contenteditable="true"] {
 /* Simulator Mode Selector */
 .sim-mode-group {
     display: flex;
-    background: #000;
+    background: var(--image-bg);
     border-radius: 8px;
-    border: 1px solid #334155;
+    border: 1px solid var(--border);
     padding: 3px;
     margin-top: 5px;
 }
@@ -1330,7 +1436,7 @@ input, textarea, [contenteditable="true"] {
     flex: 1;
     background: transparent;
     border: none;
-    color: #64748b;
+    color: var(--muted);
     padding: 8px 0;
     font-size: 0.75rem;
     cursor: pointer;
@@ -1340,8 +1446,8 @@ input, textarea, [contenteditable="true"] {
 }
 .sim-mode-btn.active {
     background: var(--primary);
-    color: #000;
-    box-shadow: 0 0 5px rgba(0, 242, 255, 0.3);
+    color: var(--on-primary);
+    box-shadow: none;
 }
 
 /* Result Progress Bars */
@@ -1351,7 +1457,7 @@ input, textarea, [contenteditable="true"] {
     margin-bottom: 6px;
     font-size: 0.75rem;
 }
-.res-name { width: 70px; color: #ccc; }
+.res-name { width: 70px; color: var(--muted); }
 .res-val { width: 45px; text-align: right; font-weight: bold; margin-right: 8px; }
 .res-bar-container {
     flex: 1;
@@ -1377,10 +1483,10 @@ input, textarea, [contenteditable="true"] {
 }
 .res-bar-fill.overflow { background: #ef4444; } /* あふれ */
 .res-bar-fill.complete { background: #22c55e; } /* 完了 */
-.res-remain { width: 50px; text-align: right; font-size: 0.7rem; color: #94a3b8; }
+.res-remain { width: 50px; text-align: right; font-size: 0.7rem; color: var(--muted); }
 
 .res-summary {
-    background: rgba(0, 242, 255, 0.1);
+    background: rgba(145, 186, 250, 0.1);
     border: 1px solid var(--primary);
     border-radius: 6px;
     padding: 8px;
@@ -1389,14 +1495,14 @@ input, textarea, [contenteditable="true"] {
 }
 .res-sum-title { font-size: 0.7rem; color: var(--primary); margin-bottom: 2px; }
 .res-sum-val { font-size: 1.2rem; font-weight: bold; color: #fff; }
-.res-sum-sub { font-size: 0.7rem; color: #aaa; }
+.res-sum-sub { font-size: 0.7rem; color: var(--muted); }
 
 /* Custom Weight Modal */
 .cw-row {
     display: flex;
     align-items: center;
     margin-bottom: 8px;
-    background: #1e293b;
+    background: var(--surface);
     padding: 8px;
     border-radius: 6px;
 }
@@ -1407,8 +1513,8 @@ input, textarea, [contenteditable="true"] {
 }
 .cw-select {
     flex: 1;
-    background: #000;
-    border: 1px solid #334155;
+    background: var(--image-bg);
+    border: 1px solid var(--border);
     color: #fff;
     padding: 5px;
     border-radius: 4px;
@@ -1591,7 +1697,7 @@ html, body {
     position: absolute;
     cursor: pointer;
     top: 0; left: 0; right: 0; bottom: 0;
-    background-color: #334155;
+    background-color: var(--border);
     transition: .2s;
     border-radius: 18px;
 }
@@ -1714,14 +1820,14 @@ input:disabled + .toggle-slider {
     margin-top: 10px;
 }
 .edit-stat-grid .stat-item {
-    background: #0f172a;
+    background: var(--card-bg);
     padding: 2px;
     border-radius: 4px;
     text-align: center;
 }
 .edit-stat-grid label {
     font-size: 0.6rem;
-    color: #94a3b8;
+    color: var(--muted);
     display: block;
     margin-bottom: 2px;
     white-space: nowrap;
@@ -1748,11 +1854,11 @@ input:disabled + .toggle-slider {
 
 /* 管理画面用ボタングループ */
 .admin-pos-btn {
-    background: #1e293b; border: 1px solid #475569; color: #94a3b8;
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted);
     padding: 6px 0; border-radius: 4px; font-size: 0.7rem; cursor: pointer;
 }
 .admin-pos-btn.active {
-    background: var(--primary); color: #000; border-color: var(--primary); font-weight: bold;
+    background: var(--primary); color: var(--on-primary); border-color: var(--primary); font-weight: bold;
 }/* --- .chk-btn ボタン内チェックボックス視認性向上 --- */
 
 .chk-btn {
@@ -1774,11 +1880,11 @@ input:disabled + .toggle-slider {
     justify-content: center;
     width: 100%;
     padding: 8px 4px;
-    background: #1e293b;
-    border: 1px solid #475569;
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: 6px;
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--muted);
     cursor: pointer;
     text-align: center;
     transition: all 0.2s ease;
@@ -1804,10 +1910,10 @@ input:disabled + .toggle-slider {
 /* チェックON時: チェックマーク付きの枠 */
 .chk-btn input:checked + label {
     background: var(--primary);
-    color: #000;
+    color: var(--on-primary);
     border-color: var(--primary);
     font-weight: bold;
-    box-shadow: 0 0 8px rgba(0, 242, 255, 0.4);
+    box-shadow: none;
 }
 
 .chk-btn input:checked + label::before {
@@ -1816,24 +1922,24 @@ input:disabled + .toggle-slider {
     font-weight: 900;
     font-size: 0.65rem;
     color: var(--primary);
-    background: #000;
+    background: var(--image-bg);
     border-color: #000;
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
-/* パラメータ選択（緑色）時のアイコン調整 */
+/* パラメータ選択時のアイコン */
 .chk-btn.param input:checked + label {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
-    box-shadow: 0 0 8px rgba(34, 197, 94, 0.4);
+    color: var(--on-primary);
+    box-shadow: none;
 }
 
 .chk-btn.param input:checked + label::before {
     color: var(--accent);
-    background: #000;
+    background: var(--image-bg);
     border-color: #000;
 }
 
@@ -1850,9 +1956,9 @@ input:disabled + .toggle-slider {
     max-height: 38vh; /* パネル閉じ時はゆったり大きく表示 */
     overflow-y: auto;
     padding: 6px;
-    border: 1px solid #334155;
+    border: 1px solid var(--border);
     border-radius: 6px;
-    background: #0f172a;
+    background: var(--card-bg);
     transition: max-height 0.2s ease;
 }
 
@@ -1986,7 +2092,7 @@ input:disabled + .toggle-slider {
     padding-top: 0;
     padding-bottom: 0;
     overflow: hidden;
-    background: #0f172a;
+    background: var(--card-bg);
     border-bottom: 0px solid var(--primary);
     flex-shrink: 0;
     box-sizing: border-box;
@@ -2028,9 +2134,9 @@ input:disabled + .toggle-slider {
 
 /* 管理画面 スキル編集用ボタンチップ */
 .sa-btn-chip {
-    background: #1e293b;
-    border: 1px solid #475569;
-    color: #94a3b8;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
     padding: 5px 10px;
     border-radius: 15px;
     font-size: 0.72rem;
@@ -2039,10 +2145,10 @@ input:disabled + .toggle-slider {
 }
 .sa-btn-chip.active {
     background: var(--primary);
-    color: #000;
+    color: var(--on-primary);
     border-color: var(--primary);
     font-weight: bold;
-    box-shadow: 0 0 6px rgba(0, 242, 255, 0.4);
+    box-shadow: none;
 }
 
 /* MyCardsモーダル用: 右上の閉じるボタンの非表示ルールを解除（表示させる） */
@@ -2081,4 +2187,632 @@ input:disabled + .toggle-slider {
     color: #fff !important;
     border-color: #d97706 !important;
     font-weight: bold;
+}
+
+/* カード一覧と登録Lvから推定した最小凸 */
+.release-badge { background: var(--surface); color: var(--muted); }
+.db-card .card-level { color: var(--primary); font-size: .68rem; padding-inline: 1px; }
+.db-card .db-badges { align-items: center; }
+.card-grid-visual .badge { padding-inline: 2px; }
+.limit-break, .limit-squares {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    vertical-align: middle;
+}
+.limit-break { gap: 5px; flex-wrap: wrap; font-size: .72rem; line-height: 1.45; }
+.limit-break > span { white-space: nowrap; }
+.limit-break small { color: var(--muted); font-size: .68rem; }
+.limit-squares i {
+    width: 8px;
+    height: 8px;
+    box-sizing: border-box;
+    background: var(--bg);
+    border: 1px solid #86621A;
+    border-radius: 1px;
+}
+.limit-squares .filled { background: #FFDA58; }
+.unowned .limit-break { color: var(--muted); }
+.card-grid-visual .limit-break { display: flex; margin-top: 4px; }
+.card-grid-visual .limit-break, #btnOwned .limit-break { gap: 3px; font-size: .625rem; }
+.card-grid-visual .limit-squares i, #btnOwned .limit-squares i { width: 6px; height: 6px; }
+.card-score { color: var(--primary); font-weight: bold; overflow-wrap: anywhere; }
+.card-score span { color: var(--muted); font-weight: normal; }
+.card-grid-visual .card-score { font-size: .68rem; margin-top: 4px; }
+.card-grid-visual .card-score span { display: block; }
+.card-grid-list .card-score span { margin-left: .5em; }
+.card-grid-list .db-card { height: auto; align-items: flex-start; }
+.card-grid-list .db-card-img { margin: 10px 0 10px 10px; border-radius: 4px; }
+.card-grid-list .db-info { min-width: 0; padding-block: 9px; overflow-wrap: anywhere; }
+.card-grid-list .db-name { white-space: normal; }
+.card-grid-list .db-name span { font-weight: normal; font-size: .78rem; color: var(--muted); }
+.card-facts { margin: 0; padding-inline-start: 1.1em; line-height: 1.65; }
+.card-facts li::marker { color: var(--muted); }
+.card-facts .badge { margin-right: 3px; }
+.list-favorite { color: var(--muted); white-space: nowrap; margin-left: .25em; }
+.fav .list-favorite { color: #f9a8d4; }
+.card-grid-list .list-stats { color: var(--muted); row-gap: 0; }
+
+/* 図鑑・Mycards の共通詳細 */
+#cdmTitle { margin: 0; overflow-wrap: anywhere; }
+#cdmBody { min-height: 0; }
+.detail-card-info { display: flex; gap: 15px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.detail-card-info .card-img-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+}
+.detail-card-info > div:last-child { flex: 1; min-width: 0; line-height: 1.35; }
+.detail-card-info > div > strong { font-size: 1.1rem; }
+.detail-card-title { font-size: .8rem; color: var(--muted); margin-bottom: 5px; }
+#cdmSkills .modal-skill-row {
+    width: 100%;
+    padding: 8px 0;
+    background: transparent;
+    color: var(--text);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    font-weight: bold;
+    font-size: .85rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+#cdmSkills .modal-skill-row:hover { background: var(--surface); }
+#cdmSkills .sa-badge, #cdmSkills .modal-skill-lv { white-space: nowrap; }
+#cdmSkills .modal-skill-lv { margin-left: auto; padding-left: 3px; }
+.detail-bonuses { margin-top: 8px; font-size: .75rem; color: var(--muted); }
+.card-bonus {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    gap: 4px;
+    max-width: 100%;
+    color: var(--text);
+}
+.card-bonus strong { color: var(--primary); white-space: nowrap; }
+.card-bonus img { width: 30px; height: 20px; object-fit: contain; }
+#levelControlArea fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+#levelControlArea fieldset:disabled { opacity: .5; }
+#levelControlArea .level-control-row { flex-wrap: wrap; font-size: .8rem; }
+#levelControlArea .level-display { margin-left: auto; }
+#levelControlArea .level-btn-group { margin-bottom: 0; }
+#rankBonusCheck { width: auto; vertical-align: middle; }
+#cardDetailModal .modal-footer { flex-shrink: 0; align-items: stretch; gap: 6px; }
+#cardDetailModal .btn-icon { width: auto; padding: 9px 3px; justify-content: center; }
+#cardDetailModal .btn-icon.active { background: var(--selected); color: var(--primary); }
+#btnOwned {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: .72rem;
+    min-width: 90px;
+}
+#btnOwned .limit-break { max-width: 90px; justify-content: center; }
+#btnOwned .limit-break small { flex-basis: 100%; text-align: center; }
+@media (max-width: 450px) {
+    #cardDetailModal .modal-footer { padding: 9px 7px; gap: 4px; }
+    #cardDetailModal .btn-icon { padding-inline: 1px; font-size: .68rem; }
+    .detail-card-info { gap: 10px; }
+    .detail-card-info > div > strong { font-size: 1rem; }
+    #cdmSkills .sa-badge { padding: 2px 4px; }
+}
+
+
+/* 検索結果と、一覧・手動候補の共通フィルター */
+#activeFilters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 8px;
+    margin-bottom: 10px;
+    font-size: .8rem;
+}
+#dbResultCount { font-variant-numeric: tabular-nums; }
+#dbContext { color: var(--muted); }
+#dbContext .btn { margin-left: 5px; color: var(--primary); background: var(--surface); }
+#dbContext:empty, #dbFilterChips:empty { display: none; }
+#dbFilterChips { display: contents; }
+#dbFilterChips .tag {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    font-size: .75rem;
+}
+#dbFilterChips .tag:hover { border-color: var(--primary); }
+#dbEmpty { text-align: center; padding: 24px 10px; color: var(--muted); font-size: .9rem; }
+#dbEmpty .btn { padding: 10px 16px; }
+#filterModal { z-index: 2100; }
+#sortBonusModal { z-index: 2400; }
+:is(#filterModal, #sortBonusModal) .modal-body { min-height: 0; overscroll-behavior: contain; }
+:is(#filterModal, #sortBonusModal) .modal-footer { flex-shrink: 0; }
+:is(#filterModal, #sortBonusModal) .btn:not(.btn-primary) { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+#filterModal .filter-group:last-child { border-bottom: 0; margin-bottom: 0; }
+#filterModal .filter-chips + .filter-chips { margin-top: 6px; }
+:is(#filterModal, #sortBonusModal) .chk-btn label, #saDetailFilterModal .filter-grid-params .chk-btn label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 36px;
+    height: 100%;
+}
+:is(#filterModal, #sortBonusModal) .chk-btn input:focus-visible + label { outline: 2px solid var(--primary); outline-offset: 2px; }
+#filterModal input[type="radio"] { width: auto; }
+#filterModal input:disabled + label, #filterModal [inert] { opacity: .65; cursor: default; }
+:is(#filterModal, #saDetailFilterModal) .filter-grid-params .chk-btn label::before, #basicSort label::before { display: none; }
+:is(#filterModal, #saDetailFilterModal) .filter-grid-params .chk-btn label { padding: 3px 1px; font-size: .68rem; line-height: 1.25; }
+.filter-note { color: var(--muted); font-size: .75rem; line-height: 1.55; margin: 7px 0; overflow-wrap: anywhere; }
+.filter-note:empty { display: none; }
+#sortBonusSummary, #simSortContext { color: var(--text); }
+@media (max-width: 500px) {
+    :is(#filterModal, #sortBonusModal) .filter-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    #filterModal .filter-chips { gap: 4px; }
+    #filterModal .filter-chips .chk-btn label { padding: 6px 2px; font-size: .7rem; }
+    #filterModal .filter-chips .chk-btn label::before { width: 10px; height: 10px; margin-right: 2px; }
+    :is(#filterModal, #saDetailFilterModal) .filter-grid-params .chk-btn label { font-size: .63rem; }
+    #filterModal .filter-group-title { flex-wrap: wrap; gap: 5px; }
+}
+
+/* カード・スキル管理 */
+.admin-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block: 8px;
+    color: var(--muted);
+    font-size: .8rem;
+}
+.admin-row .btn { flex-shrink: 0; }
+#editPosGroup[hidden] { display: none; }
+#editPosSummary { color: var(--text); padding-inline-start: 4px; }
+#editPosGroup { margin-top: 8px; }
+.card-admin-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: .8rem;
+    color: var(--muted);
+}
+.card-admin-options input, #editGrowth { margin-top: 4px; }
+#cardGrowthDetails { padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
+#cardGrowthDetails summary { cursor: pointer; }
+.admin-hint { color: var(--muted); font-size: .75rem; margin-bottom: 6px; }
+.sa-list-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.sa-activation { display: inline-block; margin: 2px 0; background: var(--selected); color: var(--text); }
+.sa-param-heading { color: var(--muted); margin: 8px 0 4px; }
+#saParamRows .param-input-group { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding: 8px; }
+.param-controls {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    align-items: center;
+    gap: 6px;
+}
+#saParamRows label { color: var(--muted); font-size: .75rem; }
+#saParamRows input { margin-top: 3px; padding-block: 7px; }
+#saParamRows .param-select-trigger { width: 100%; overflow-wrap: anywhere; }
+#cardSkillDialog {
+    width: min(600px, calc(100vw - 24px));
+    max-height: 90vh;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0;
+    background: var(--card-bg);
+    color: var(--text);
+}
+#cardSkillDialog[open] { display: flex; flex-direction: column; }
+#cardSkillDialog::backdrop { background: rgba(0, 0, 0, .75); }
+#cardSkillDialog .modal-header h4 { margin: 0; }
+#cardSkillMount { min-height: 0; padding: 10px; overscroll-behavior: contain; }
+#cardSkillMount #saEditor { margin: 0; padding: 10px; }
+#cardSkillMount #btnAdminSaTabAbility { display: none; }
+
+/* 図鑑と所持管理の情報階層 */
+body[data-view="database"], body[data-view="admin-card"] { overflow-x:clip; }
+.header-page-title {
+    font-size: 1.05rem; margin: 0 10px 0 0; white-space: nowrap;
+    font-weight: 700;
+}
+.app-header #btnViewType { display: inline-flex; align-items: center; justify-content: center; }
+.drawer-section-title { padding: 13px 20px 4px; color: var(--muted); font-size: .76rem; font-weight: 700; }
+.app-drawer { display:flex; flex-direction:column; box-sizing:border-box; overflow-y:auto; }
+.drawer-login-status {
+    margin-top:auto; padding: 16px 20px max(16px, env(safe-area-inset-bottom));
+    color:var(--muted); border-top:1px solid var(--border); font-size:.85rem;
+}
+#drawerLoginStatus { flex-shrink:0; }
+#dbModeTools { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+#dbModeTools[hidden], #ownershipBar[hidden], #orderEditActions[hidden], #orderEditHint[hidden] { display:none!important; }
+.db-mode-btn {
+    width:auto; background:var(--surface); color:var(--text);
+    border:1px solid var(--border); padding:8px 12px; font-size:.8rem;
+}
+.db-mode-btn i { margin-right:4px; color:var(--primary); }
+#bulkActionBar, #ownershipBar {
+    position:sticky; top:var(--header-height); bottom:auto; left:auto;
+    width:auto; padding:10px; margin-bottom:12px;
+    background:var(--header-bg); color:var(--text); border:1px solid var(--primary);
+    border-radius:8px; box-shadow:0 4px 12px #0006; z-index:20;
+    align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+}
+#ownershipBar { display:flex; }
+#ownershipBar p { font-size:.72rem; margin:4px 0 0; color:var(--muted); }
+#ownershipCount { color:var(--primary); font-size:.75rem; margin-left:5px; }
+#bulkActionBar .bulk-tools, #ownershipBar .bulk-tools { flex-wrap:wrap; gap:5px; }
+#bulkActionBar .btn, #ownershipBar .btn { min-height:34px; }
+#bulkActionBar .btn:not(.btn-primary), #ownershipBar .btn:not(.btn-primary) {
+    background:var(--surface); border:1px solid var(--border); color:var(--text);
+}
+.card-grid-visual { grid-template-columns:repeat(auto-fill,minmax(90px,1fr)); gap:7px; }
+.db-rarity-heading {
+    grid-column:1/-1; display:flex; align-items:center; gap:8px;
+    color:var(--muted); font-size:.7rem; font-weight:700; margin:2px 0 1px;
+}
+.db-rarity-heading::after { content:""; flex:1; height:1px; background:var(--border); }
+.card-grid-visual .db-card { border-radius:5px; }
+.db-image-wrap { position:relative; }
+.grid-release { position:absolute; bottom:4px; right:3px; }
+.grid-release .badge { background:#11161dee; color:var(--text); padding:2px 5px; border:1px solid var(--border); }
+.fav-icon { z-index:1; }
+.card-grid-visual .db-info { padding:4px; }
+.card-grid-visual .db-name { font-size:.7rem; }
+.grid-ownership { display:flex; flex-wrap:wrap; align-items:center; gap:3px; margin-top:3px; }
+.grid-ownership .limit-break { margin:0; display:inline-flex; font-size:.66rem; }
+.grid-ownership .limit-squares i { width:5px; height:5px; }
+.grid-ownership .card-level { font-size:.65rem; color:var(--primary); }
+.card-grid-visual .card-score { font-size:.65rem; margin:2px 0 0; }
+.card-grid-visual .card-score span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card-grid-list { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+@media(min-width:760px) { .card-grid-list { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(min-width:1100px) { .card-grid-list { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+.card-grid-list .db-card { align-items:flex-start; min-width:0; }
+.card-grid-list .db-card-img { width:84px; height:112px; flex-shrink:0; margin:8px 0 8px 8px; }
+.card-grid-list .db-info { padding:8px; gap:4px; }
+.list-name { font-size:.88rem; font-weight:700; overflow-wrap:anywhere; }
+.list-title { font-size:.68rem; line-height:1.2; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.catalog-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; font-size:.7rem; }
+.catalog-line .badge { margin:0; }
+.catalog-style-icon { width:30px; height:22px; object-fit:contain; }
+.list-ownership { display:inline-flex; align-items:center; gap:3px; }
+.catalog-bonuses .card-bonus { background:var(--surface); border-radius:4px; padding:2px 4px; font-size:.72rem; line-height:1.15; }
+.catalog-bonuses .card-bonus img { width:24px; height:17px; }
+.catalog-sa { display:inline-flex; align-items:center; gap:3px; flex-wrap:wrap; min-width:0; }
+.catalog-sa .sa-badge { font-size:.6rem; padding:2px 4px; flex-shrink:0; }
+.catalog-effect { color:#ffda58; }
+.catalog-learned { color:var(--muted); }
+.card-grid-list .list-stats { border-top:1px solid var(--border); padding-top:4px; margin-top:1px; gap:3px 8px; }
+.card-grid-list .list-stats b { color:var(--text); }
+
+body[data-ownership-mode] .db-card img { -webkit-user-drag:none; user-select:none; }
+body[data-ownership-mode] .db-card { touch-action:manipulation; }
+body[data-ownership-mode] .db-card.unowned .db-card-img { filter:brightness(.45) grayscale(.6); }
+body[data-ownership-mode] .grid-ownership { display:none; }
+body[data-ownership-mode] .card-score { display:none; }
+body[data-ownership-mode] .grid-release, body[data-ownership-mode] .fav-icon { display:none; }
+.ownership-overlay {
+    position:absolute; inset:auto 2px 2px; padding:5px 2px;
+    background:rgba(17,22,29,.94); border:1px solid var(--border); border-radius:5px;
+    box-shadow:0 -2px 10px #0008;
+}
+.ownership-overlay .limit-break {
+    display:flex; flex-direction:column; gap:3px; margin:0; align-items:center;
+    font-size:.88rem; color:var(--text); font-weight:800;
+}
+.ownership-overlay .limit-squares { gap:3px; }
+.ownership-overlay .limit-squares i { width:9px!important; height:9px!important; border-width:1px; }
+.ownership-edited { outline:2px solid var(--primary); outline-offset:-2px; }
+body[data-ownership-mode] .db-card[data-stage="4"] .ownership-overlay { border-color:#ffda58; }
+body[data-ownership-mode] .db-card[data-stage="-1"] .ownership-overlay { border-color:#8495a8; }
+.ownership-tap .ownership-overlay { animation:ownership-flash .24s ease-out; }
+@keyframes ownership-flash { from { transform:scale(.90); background:#303e51; } to { transform:scale(1); } }
+.db-card.bulk-selected {
+    border:2px solid var(--primary)!important;
+    box-shadow:0 0 0 3px #91bafa66; outline-offset:0;
+    animation:selection-pop .2s ease-out;
+}
+.db-card.bulk-selected .db-card-img { filter:brightness(.58); }
+.db-card.bulk-selected::after {
+    content:"✓"; font-family:inherit; color:#142944;
+    width:34px;height:34px;display:grid;place-items:center;
+    border-radius:50%; background:var(--primary); border:2px solid var(--text);
+    text-shadow:none; font-size:1.45rem;
+}
+@keyframes selection-pop { 0%{scale:.96} 100%{scale:1} }
+
+/* 詳細絞り込み・プレースタイルと国籍 */
+.filter-bonus-heading { font-size:.72rem; color:var(--muted); margin:10px 0 5px; }
+.filter-style-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+:is(#filterBonuses, #sortBonusOptions) .filter-style-grid label {
+    font-size:.72rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
+    gap:2px 4px; word-break:normal; min-height:44px;
+}
+.filter-style-grid label img { width:30px; height:23px; object-fit:contain; }
+#filterNationOptions { margin-bottom:4px; }
+#sortBonusOptions .filter-grid-compact { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-bottom:10px; }
+#saDetailFilterModal .modal-body { min-height:0; }
+#saDetailFilterModal .filter-grid-compact .chk-btn label { white-space:normal; min-height:32px; height:100%; }
+.sort-toggle { position:relative; display:flex; align-items:center; justify-content:space-between; gap:12px; margin:10px 0 0; font-size:.8rem; color:var(--text); }
+.sort-toggle input { position:absolute; right:0; width:44px; height:25px; opacity:0; cursor:pointer; margin:0; z-index:1; }
+.switch-track { width:42px;height:23px;background:var(--surface);border:1px solid var(--input-border);border-radius:20px; display:flex; align-items:center; padding:2px;box-sizing:border-box; }
+.switch-track::after { content:""; width:16px;height:16px;background:var(--muted);border-radius:50%;transition:transform .18s; }
+.sort-toggle input:checked + .switch-track { background:var(--primary); border-color:var(--primary); }
+.sort-toggle input:checked + .switch-track::after { transform:translateX(18px); background:var(--on-primary); }
+.sort-toggle input:focus-visible + .switch-track { outline:2px solid var(--primary); outline-offset:2px; }
+
+/* 実装順変更 */
+.admin-order-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    position:sticky; top:var(--header-height); z-index:10; background:var(--header-bg);
+    border:1px solid var(--border); border-radius:6px; padding:8px; gap:6px; font-size:.8rem; }
+.admin-order-toolbar button { min-height:32px; }
+#orderEditActions { display:flex; gap:6px; }
+#orderEditActions button:not(.btn-primary) { background:var(--surface); color:var(--text); }
+.admin-card-name, .admin-card-title { padding:3px 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-card-name { font-size:.74rem; font-weight:bold; }
+.admin-card-title { font-size:.6rem; color:var(--muted); padding-bottom:30px; }
+.admin-card-grid.order-editing { position:relative; }
+.order-editing .admin-card-item { border-color:var(--input-border); }
+.order-editing .admin-card-thumb { touch-action:none; cursor:grab; user-select:none; }
+.order-editing .admin-card-tools, .order-ghost .admin-card-tools { display:none; }
+.order-editing .admin-card-title, .order-ghost .admin-card-title { padding-bottom:4px; }
+.order-placeholder { opacity:.28; outline:2px dashed var(--primary); }
+.order-ghost { position:fixed!important; z-index:5000; pointer-events:none; opacity:.95; transform:scale(1.08);
+    box-shadow:0 8px 28px #000b; outline:2px solid var(--primary); }
+.remember-login { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:.8rem; }
+.remember-login input { width:auto; }
+
+@media(max-width:520px) {
+    body[data-view="database"] { --header-height:94px; }
+    body[data-view="database"] .app-header {
+        display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); grid-template-rows:38px 34px;
+        gap:5px; padding:8px; align-content:center; align-items:center;
+    }
+    body[data-view="database"] .app-header .header-tools { display:contents!important; }
+    body[data-view="database"] #btnDrawer { grid-column:1; grid-row:1; padding:4px; justify-self:start; }
+    body[data-view="database"] #headerPageTitle { grid-column:2/4; grid-row:1; font-size:.95rem; margin:0; overflow:hidden; text-overflow:ellipsis; }
+    body[data-view="database"] .app-header .search-bar { grid-column:4/-1; grid-row:1; }
+    body[data-view="database"] #btnViewType { grid-column:1/3; grid-row:2; justify-self:stretch; padding:5px 2px; font-size:.72rem; }
+    body[data-view="database"] #btnFilterOpen { grid-column:3/5; grid-row:2; padding:5px 2px; font-size:.72rem; }
+    body[data-view="database"] #btnSortOpen { grid-column:5/7; grid-row:2; padding:5px 2px; font-size:.72rem; }
+    body[data-view="database"][data-app-mode="mycards"]:not([data-sim-selecting]) #btnFilterOpen { grid-column:1/4; }
+    body[data-view="database"][data-app-mode="mycards"]:not([data-sim-selecting]) #btnSortOpen { grid-column:4/7; }
+    body[data-sim-selecting="true"] #btnSimCancel { grid-column:1; grid-row:1; padding:3px 1px; margin:0!important; font-size:.65rem!important; }
+    body[data-sim-selecting="true"] #headerPageTitle { font-size:.85rem; }
+    .card-grid-visual { grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:5px; }
+    .grid-ownership { gap:2px; flex-wrap:nowrap; }
+    .grid-ownership .limit-break { gap:2px;font-size:.61rem; flex-shrink:0; }
+    .grid-ownership .limit-squares { gap:1px; }
+    .grid-ownership .limit-squares i { width:4px; height:5px; }
+    .grid-ownership .card-level { font-size:.58rem; white-space:nowrap; }
+    .card-grid-list .db-card-img { width:70px; height:94px; margin:6px 0 6px 6px; }
+    .card-grid-list .db-info { padding:6px; gap:3px; }
+    #bulkActionBar,.ownershipBar { gap:5px; padding:7px; }
+    #bulkActionBar .btn,.ownershipBar .btn { font-size:.7rem; }
+    .filter-style-grid,#sortBonusOptions .filter-style-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(prefers-reduced-motion:reduce) {
+    .ownership-tap .ownership-overlay,.db-card.bulk-selected { animation:none; }
+    .switch-track::after { transition:none; }
+}
+/* 一覧とページナビゲーション */
+#headerPageTitle { text-decoration:none; color:var(--text); font-weight:800; }
+.page-heading { margin:0 0 10px; font-size:1.12rem; line-height:1.3; color:var(--text); }
+.app-drawer { box-sizing:border-box; overflow-y:auto; }
+.drawer-login-status { display:block; width:100%; padding:14px 20px; border:0; border-top:1px solid var(--border); color:var(--muted); font:inherit; font-size:.8rem; text-align:left; background:transparent; cursor:pointer; }
+.drawer-login-status:disabled { opacity:1; cursor:default; }
+.catalog-grid-meta { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; justify-items:center; gap:2px; margin-top:3px; white-space:nowrap; font-size:.63rem; line-height:1.1; }
+.catalog-grid-meta .catalog-style-icon { width:24px; height:18px; max-width:100%; object-fit:contain; }
+.catalog-grid-meta .grid-type { color:var(--muted); }
+.catalog-grid-meta .grid-type.limited { color:#ffda58; }
+.catalog-grid-meta .grid-type.distributed { color:#91bafa; }
+.catalog-owned,.list-owned-state { color:var(--muted); font-weight:600; }
+.catalog-owned.is-owned,.list-owned-state.is-owned { color:#91bafa; }
+.list-card-picture { position:relative; flex:0 0 84px; width:84px; margin:8px 0 8px 8px; }
+.card-grid-list .list-card-picture .db-card-img { display:block; width:100%; height:112px; margin:0; }
+.list-heart { position:absolute; left:2px; top:2px; padding:0 3px; line-height:1.1; border-radius:4px; font-size:1.2rem; font-weight:800; color:#ff91b4; background:#11161dee; }
+.list-name-row { display:flex; justify-content:space-between; align-items:flex-start; gap:5px; min-width:0; }
+.list-name-row .list-name { min-width:0; }
+.list-owned-state { flex-shrink:0; font-size:.7rem; }
+.filtered-rank { color:var(--primary); font-size:.65rem; white-space:nowrap; }
+.card-grid-list .list-stats { display:flex; flex-wrap:wrap; align-items:center; }
+.card-grid-list .list-stats > span { white-space:nowrap; }
+
+/* プレースタイルのアイコン、チェックと名前を同じ位置にそろえる */
+:is(#filterBonuses, #sortBonusOptions) .filter-style-grid label {
+    position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:26px 2.4em;
+    align-content:center; align-items:center; justify-items:center; gap:3px; height:76px; min-height:76px;
+    padding:6px 3px; line-height:1.2; white-space:normal; overflow-wrap:anywhere;
+}
+:is(#filterBonuses, #sortBonusOptions) .filter-style-grid label::before {
+    position:absolute; left:7px; top:10px; margin:0;
+}
+:is(#filterBonuses, #sortBonusOptions) .filter-style-grid label img { width:34px; height:26px; object-fit:contain; }
+:is(#filterBonuses, #sortBonusOptions) .filter-style-grid label span { grid-row:2; width:100%; align-self:start; text-align:center; }
+
+/* 詳細のレベル・ランキング */
+#levelControlArea .level-control-row { display:flex; align-items:center; justify-content:space-between; }
+#levelControlArea fieldset { min-width:0; border:0; margin:0; padding:0; }
+#levelControlArea .level-btn-group { margin:8px 0 4px; }
+.level-range-heading { display:flex; justify-content:flex-end; margin:0 0 2px; }
+.level-range-heading .level-display { margin:0; }
+#levelControlArea .level-slider { margin:0; width:100%; }
+#btnOwned { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-width:0; font-size:.68rem; line-height:1.15; white-space:normal; }
+#btnOwned small { font-size:.6rem; color:var(--muted); }
+#cardDetailModal .modal-footer #btnOwned { flex:1.15; }
+#btnOwned > span { white-space:nowrap; }
+.detail-rank-header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; border-bottom:1px solid var(--border); padding-bottom:5px; margin-bottom:5px; }
+.detail-rank-controls { display:flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0; }
+#rankGroupBtn { display:inline-flex; align-items:center; justify-content:center; gap:4px; max-width:100%; min-height:28px; white-space:normal; }
+#rankGroupBtn img { width:27px; height:20px; object-fit:contain; }
+
+/* 管理フォーム */
+.admin-style-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(58px,1fr)); gap:5px; margin:6px 0; }
+.admin-style-grid button { display:grid; place-items:center; min-height:42px; padding:4px; border:1px solid var(--border); border-radius:5px; background:var(--surface); cursor:pointer; }
+.admin-style-grid button img { width:42px; height:30px; object-fit:contain; }
+.admin-style-grid button.active { border:2px solid var(--primary); background:var(--selected); }
+.admin-style-grid button:focus-visible { outline:2px solid var(--primary); }
+.json-fold summary { cursor:pointer; color:var(--muted); font-size:.8rem; padding:7px 0; }
+.credit-role { padding:12px 0; border-bottom:1px solid var(--border); }
+.credit-role h5 { color:var(--primary); margin:0 0 7px; font-size:.88rem; }
+.credit-role ul { margin:0; padding-left:18px; line-height:1.7; }
+.credit-editor-row { display:grid; gap:8px; padding:12px; margin:8px 0; border:1px solid var(--border); background:var(--surface); border-radius:6px; }
+.credit-member-input { min-height:82px; resize:vertical; }
+.credit-editor-row button { justify-self:end; }
+.special-thanks-content { max-width:480px; }
+
+/* 編成保存と画像 */
+.sim-save-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px; margin-bottom:12px; }
+.sim-save-toolbar > div { display:flex; gap:5px; flex-wrap:wrap; }
+.sim-save-toolbar .btn { width:auto; min-height:34px; }
+#profileModal { z-index:2800!important; }
+#profileModal > div { max-height:90vh; overflow-y:auto; }
+.sim-image-export { position:absolute; left:-9999px; top:0; width:960px; box-sizing:border-box; background:#11161D; color:#EEF4FA; padding:24px; }
+.sim-image-export h1 { font-size:24px; margin:0 0 7px; color:#EEF4FA; }
+.sim-image-export > p { margin:0 0 16px; color:#91BAFA; }
+.sim-export-slots { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin-bottom:16px; }
+.sim-export-card { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:3px; padding:8px; background:#1B242F; border:1px solid #39495b; border-radius:6px; min-height:174px; overflow-wrap:anywhere; font-size:12px; }
+.sim-export-card img { display:block; width:80px; height:105px; object-fit:contain; }
+.sim-export-card strong { font-size:14px; }
+.sim-export-inputs { padding:10px; margin-bottom:12px; background:var(--card-bg); border:1px solid var(--border); border-radius:6px; }
+.sim-export-inputs h3 { margin:0 0 7px; font-size:.9rem; }
+.sim-export-inputs > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px 8px; font-size:.74rem; }
+.sim-export-results { display:grid; grid-template-columns:1.2fr 1fr; gap:10px; align-items:start; }
+.sim-export-results .card-box { display:block!important; min-width:0; }
+.profile-load-btn { flex:1; display:flex; flex-direction:column; align-items:flex-start; background:var(--surface); color:var(--text); min-width:0; width:auto; overflow-wrap:anywhere; margin-right:8px; }
+.profile-load-btn small { color:var(--muted); font-size:.7rem; }
+.induced-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+.sim-export-results .res-row { min-height:20px; }
+@media(max-width:520px) {
+    .catalog-grid-meta { font-size:.58rem; gap:1px; }
+    .catalog-grid-meta .catalog-style-icon { width:21px; height:15px; }
+    .list-card-picture { flex-basis:70px; width:70px; margin:6px 0 6px 6px; }
+    .card-grid-list .list-card-picture .db-card-img { height:94px; }
+    .sim-save-toolbar .btn { font-size:.72rem; }
+    #cardDetailModal .modal-footer #btnOwned { font-size:.59rem; padding:4px 2px; }
+    #btnOwned small { font-size:.56rem; }
+}
+
+/* 小さな画面でも親の絞り込みが長くならないよう、プレースタイルを独立して選択する。 */
+.filter-style-entry {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    margin:10px 0 8px; padding:8px 0; border-block:1px solid var(--border);
+}
+.filter-style-entry > div { min-width:0; flex:1; }
+.filter-style-entry .filter-bonus-heading { margin:0; }
+#filterStyleSummary {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+    overflow:hidden; margin:3px 0 0; line-height:1.4;
+}
+#btnFilterStyle { flex-shrink:0; min-height:34px; }
+.selection-dialog {
+    width:min(520px,calc(100vw - 24px)); max-height:88vh; max-height:88dvh;
+    box-sizing:border-box; border:1px solid var(--border); border-radius:10px;
+    padding:0; background:var(--card-bg); color:var(--text); overflow:hidden;
+}
+.selection-dialog[open] { display:flex; flex-direction:column; }
+.selection-dialog::backdrop { background:rgba(0,0,0,.65); }
+.selection-dialog .modal-header { flex-shrink:0; }
+.selection-dialog .modal-header h4 { margin:0; }
+.selection-dialog .modal-body { min-height:0; padding:12px; overflow-y:auto; overscroll-behavior:contain; }
+.selection-dialog .modal-footer { flex-shrink:0; }
+.selection-dialog .btn:not(.btn-primary) { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+#filterStyleOptions { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+#filterStyleOptions label {
+    position:relative; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:24px 2.4em;
+    align-content:center; align-items:center; justify-items:center; gap:3px; height:68px;
+    padding:4px 2px; line-height:1.2; font-size:.68rem; white-space:normal; overflow-wrap:anywhere;
+}
+#filterStyleOptions label::before { position:absolute; top:7px; left:6px; margin:0; }
+#filterStyleOptions label img { width:31px; height:23px; object-fit:contain; }
+#filterStyleOptions label span { grid-row:2; width:100%; align-self:start; text-align:center; }
+#filterStyleCount { margin-top:0; }
+@media(max-width:500px) {
+    #filterStyleOptions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+
+/* スキル編集フォームの追加オプション */
+.sa-option-entry { display:flex; gap:10px; align-items:center; margin:10px 0; }
+.sa-option-entry .btn { min-height:34px; flex-shrink:0; }
+.sa-option-entry .filter-note { margin:0; }
+.sa-optional-section[hidden], #saLegacyNote[hidden], #btnCancelInfoEdit[hidden] { display:none!important; }
+.sa-optional-section { border:1px solid var(--border); border-radius:6px; padding:10px; margin-top:10px; }
+.sa-option-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.sa-option-choices .btn { min-height:52px; overflow-wrap:anywhere; font-size:.8rem; }
+.sa-option-choices .btn[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+.sa-option-choices .btn[aria-pressed="true"]::before { content:"✓ "; }
+
+/* 公開済みお知らせの履歴 */
+#infoEditorTitle { scroll-margin-top:calc(var(--header-height) + 15px); }
+.announcement-editor-actions { display:flex; gap:8px; }
+#btnCancelInfoEdit { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.announcement-history-header { margin-top:0; }
+.announcement-history-header h4 { margin:0; color:var(--text); }
+.announcement-history-row { border:1px solid var(--border); background:var(--card-bg); border-radius:6px; padding:10px; margin:8px 0; }
+.announcement-history-row h5 { margin:0; font-size:.95rem; color:var(--text); overflow-wrap:anywhere; }
+.announcement-history-row .announcement-meta { margin:4px 0; }
+.announcement-history-message {
+    white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); font-size:.8rem; margin:7px 0;
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden;
+}
+.announcement-history-actions { display:flex; justify-content:flex-end; gap:6px; }
+.announcement-history-actions .btn, #btnRefreshInfoHistory { min-height:32px; background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.announcement-history-actions .announcement-delete { color:#ffabb0; }
+
+/* 公開お知らせの履歴と詳細 */
+.public-announcement-header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.public-announcement-header .page-heading { margin:0; }
+#btnRefreshPublicAnnouncements { min-height:32px; border:1px solid var(--border); background:var(--surface); color:var(--text); }
+#publicAnnouncementList { display:grid; gap:7px; }
+.public-announcement-item {
+    display:flex; align-items:center; gap:10px; width:100%; padding:12px; text-align:left;
+    border:1px solid var(--border); border-radius:7px; background:var(--card-bg); color:var(--text);
+    cursor:pointer; font:inherit;
+}
+.public-announcement-item:hover, .public-announcement-item:focus-visible { border-color:var(--primary); }
+.public-announcement-item.is-unread { border-left:3px solid var(--primary); }
+.public-announcement-item .announcement-title { font-weight:700; font-size:.9rem; min-width:0; overflow-wrap:anywhere; flex:1; }
+.public-announcement-item .announcement-date { font-size:.72rem; color:var(--muted); flex-shrink:0; }
+.public-announcement-item .announcement-unread { font-size:.65rem; color:var(--primary); flex-shrink:0; }
+.public-announcement-item .announcement-chevron { color:var(--muted); flex-shrink:0; font-size:.8rem; }
+#infoAnnounceModal .modal-header h4 { overflow-wrap:anywhere; min-width:0; }
+#infoAnnounceModal .modal-body { min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+#infoAnnounceModal .modal-footer { flex-shrink:0; }
+#btnDeferAnnouncement { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.announcement-detail-date { font-size:.73rem; color:var(--muted); margin-bottom:10px; }
+.announcement-detail-message { font-size:.9rem; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:500px) {
+    .public-announcement-item { padding:10px 8px; gap:6px; }
+    .public-announcement-item .announcement-title { font-size:.84rem; }
+    .public-announcement-item .announcement-date { font-size:.65rem; }
+}
+
+/* スマホでも3列のスキル選択、7列3行のステータス配置を維持する。 */
+.param-label-compact { display:none; }
+@media(max-width:520px) {
+    :is(#filterModal,#saDetailFilterModal) .modal-content { width:calc(100vw - 16px); }
+    :is(#filterModal,#saDetailFilterModal) .modal-body { padding-inline:10px!important; }
+    #saDetailFilterModal .modal-header { padding:11px 12px; gap:8px; }
+    #saDetailFilterModal .modal-header h4 { margin:0; font-size:.92rem; line-height:1.4; }
+    #saDetailFilterModal .modal-footer { padding:10px; }
+    #saDetailFilterModal :is(#sadSkillTypeContainer,#sadInducedContainer) .chk-btn label {
+        min-height:36px; padding:6px 2px; display:flex; align-items:center; justify-content:center;
+        white-space:nowrap; word-break:keep-all; font-size:clamp(.68rem,3.3vw,.76rem);
+    }
+    #saDetailFilterModal :is(#sadSkillTypeContainer,#sadInducedContainer) .chk-btn label::before { display:none; }
+    :is(#filterModal,#saDetailFilterModal) .filter-grid-params { gap:2px; }
+    :is(#filterModal,#saDetailFilterModal) .filter-grid-params .chk-btn.param label {
+        min-height:36px; padding:3px 0; white-space:nowrap; word-break:keep-all;
+        font-size:clamp(9px,2.9vw,11.5px); line-height:1.25;
+    }
+    :is(#filterModal,#saDetailFilterModal) .param-label-full { display:none; }
+    :is(#filterModal,#saDetailFilterModal) .param-label-compact { display:inline; }
 }

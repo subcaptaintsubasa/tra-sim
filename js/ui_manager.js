@@ -18,49 +18,48 @@ window.toggleManualGapMode = () => {
 let currentRankGroup = 'all'; // 'all', 'pos', 'style'
 let currentRankUseBonus = false;
 
-window.toggleRankGroup = () => {
-    const groups = ['all', 'pos', 'style'];
-    const labels = { 'all': '[ 全カード ]', 'pos': '[ ポジション別 ]', 'style': '[ スタイル別 ]' };
-    let idx = groups.indexOf(currentRankGroup);
-    idx = (idx + 1) % groups.length;
-    currentRankGroup = groups[idx];
-    
-    const btn = document.getElementById('rankGroupBtn');
-    if (btn) btn.innerText = labels[currentRankGroup];
-    
-    refreshDetailStatsDisplay(); // 後述の再描画関数
-};
+function updateRankGroupLabel(card) {
+    const button = document.getElementById('rankGroupBtn');
+    if (!button) return;
+    if (currentRankGroup === 'all') {
+        button.textContent = '全カード';
+    } else if (currentRankGroup === 'pos') {
+        button.textContent = getStylePositions(getCardMainStyle(card)).join('・') || 'ポジション未設定';
+    } else {
+        const style = getCardMainStyle(card);
+        button.innerHTML = renderCatalogStyleIcon(style) + '<span>'+escapeHtml(style || 'スタイル未設定')+'</span>';
+    }
+    button.title = 'ランキングの対象を切り替える（最大Lv基準）';
+}
 
-window.toggleRankBonus = (checked) => {
+window.toggleRankGroup = () => {
+    const groups = ['all','pos','style'];
+    currentRankGroup = groups[(groups.indexOf(currentRankGroup)+1)%groups.length];
+    refreshDetailStatsDisplay();
+};
+window.toggleRankBonus = checked => {
     currentRankUseBonus = checked;
     refreshDetailStatsDisplay();
 };
-
-window.currentRankTotal = 0; // 分母保持用のグローバル変数
+window.currentRankTotal = 0;
 
 window.refreshDetailStatsDisplay = () => {
     if (!currentModalItem) return;
-    window.currentRankTotal = 0; // リセット
-    const isMyCard = document.getElementById('cardDetailModal').classList.contains('mycards-mode');
-    if (isMyCard) {
-        const c = currentModalItem.original;
-        const currentLevel = myCards[currentModalItem.key]?.level || 1;
-        const stats = getCardStatsAtLevel(c, currentLevel, null, null, 1.0);
-        document.getElementById('mcStatGrid').innerHTML = renderStatGridHTML(c.stats, stats, currentModalItem.key, c);
-    } else {
-        const c = currentModalItem.original;
-        const stats = getCardStatsAtLevel(c, currentViewLevel, null, null, 1.0);
-        const grid = document.querySelector('#cardDetailModal .stat-grid');
-        if (grid) grid.innerHTML = renderStatGridHTML(c.stats, stats, currentModalItem.key, c);
-    }
-
-    // 分母の更新
-    const totalEl = document.getElementById('rankTotalCount');
-    if (totalEl && window.currentRankTotal > 0) {
-        totalEl.innerText = `(全${window.currentRankTotal}枚)`;
-    } else if (totalEl) {
-        totalEl.innerText = '';
-    }
+    window.currentRankTotal = 0;
+    const card = currentModalItem.original;
+    const myMode = document.getElementById('cardDetailModal').classList.contains('mycards-mode');
+    const level = myMode ? myCards[currentModalItem.key]?.level || 1 : currentViewLevel;
+    const stats = getDetailRankStats(card,level,card,currentRankUseBonus);
+    const grid = document.querySelector('#cardDetailModal .stat-grid');
+    if (grid) grid.innerHTML = renderStatGridHTML(card.stats,stats,currentModalItem.key,card);
+    const total = Math.round([...STATS,...GK_STATS].reduce((sum,key)=>sum+(stats[key]||0),0)/10);
+    const totalElement = document.getElementById(myMode?'mcTotalStat':'viewTotalStat');
+    if (totalElement) totalElement.textContent = myMode ? '総合計: '+total : total;
+    const effects = document.getElementById(myMode?'mcSpecialEffects':'viewSpecialEffects');
+    if (effects) effects.innerHTML = renderSpecialEffectsHTML(stats._special_effects);
+    updateRankGroupLabel(card);
+    const count = document.getElementById('rankTotalCount');
+    if (count) count.textContent = window.currentRankTotal ? '(全'+window.currentRankTotal+'枚)' : '';
 };
 
 // --- 初期化系 UI構築 ---
@@ -139,7 +138,7 @@ function selectPos(pos) {
     selectedPos = pos;
     selectedStyle = null; 
 
-    document.querySelectorAll('.pos-chip').forEach(c => {
+    document.querySelectorAll('#posGrid .pos-chip').forEach(c => {
         c.classList.toggle('active', c.dataset.pos === pos);
     });
 
@@ -173,7 +172,7 @@ function renderStyleOptions(pos) {
 
 function selectStyle(style) {
     selectedStyle = style;
-    document.querySelectorAll('.style-card').forEach(c => {
+    document.querySelectorAll('#styleGrid .style-card').forEach(c => {
         c.classList.toggle('active', c.querySelector('span').innerText === style);
     });
     collapseSelection(); // ★ 選択完了したら閉じる
@@ -375,6 +374,23 @@ window.updateCalc = () => {
 };
 
 
+// 結果欄と手動候補で同じ集計順・丸めを使う。総合値は全項目を加算した後に切り捨てる。
+function getSimOverallGain(totals_x10, pos, style) {
+    const excluded = pos === 'GK' ? DEF_STATS : GK_STATS;
+    let totalOvrGain = 0;
+    COMP_CATEGORIES.forEach(cat => {
+        cat.stats.forEach(s => {
+            if (excluded.includes(s)) return;
+            const actualGain = (totals_x10[s] || 0) / 10;
+            if (actualGain > 0) {
+                const weight = getStatWeight(s, 'ovr', style);
+                totalOvrGain += actualGain * (weight / 13);
+            }
+        });
+    });
+    return Math.floor(totalOvrGain);
+}
+
 window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = {}) => {
     const resDiv = document.getElementById('totalResults');
     if (!resDiv) return;
@@ -384,6 +400,7 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
     const pos = selectedPos;
     if (!pos) {
         resDiv.innerHTML = '<p style="font-size:0.7rem; color:#64748b;">ポジションを選択してください</p>';
+        document.getElementById('saResults').replaceChildren();
         return;
     }
 
@@ -395,7 +412,6 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
     let totalGain = 0;
     let totalGap = 0;
     let totalSatisfied = 0;
-    let totalOvrGain = 0; // 上昇総合値の合計用
 
     let rowsHtml = '';
     
@@ -421,9 +437,6 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
             
             if (actualGain > 0) {
                 totalGain += gain;
-                // 上昇総合値の計算 (パラメータ上昇値 × 重み ÷ 13)
-                const weight = getStatWeight(s, 'ovr', selectedStyle);
-                totalOvrGain += actualGain * (weight / 13);
             }
 
             const remain = Math.max(0, maxGap - gain);
@@ -457,8 +470,7 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
 
     const totalPct = (totalGap > 0) ? (totalSatisfied / totalGap * 100) : 0;
     
-    // 合計値を合算後に小数切り捨て
-    const finalOvrGain = Math.floor(totalOvrGain);
+    const finalOvrGain = getSimOverallGain(totals_x10, pos, selectedStyle);
 
     const summaryHtml = `
         <div class="res-summary">
@@ -471,7 +483,7 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
     let seHtml = '';
     const seKeys = Object.keys(specialEffects_x10);
     if (seKeys.length > 0) {
-        seHtml += '<div style="margin-top: 10px; padding: 5px 10px; background: rgba(0, 242, 255, 0.1); border: 1px solid var(--primary); border-radius: 6px;">';
+        seHtml += '<div style="margin-top: 10px; padding: 5px 10px; background: var(--surface); border: 1px solid var(--primary); border-radius: 6px;">';
         seHtml += '<div style="font-size:0.75rem; color:var(--primary); font-weight:bold; margin-bottom: 3px;">特殊効果</div>';
         seKeys.forEach(k => {
             seHtml += `<div style="display:flex; justify-content:space-between; font-size:0.75rem; border-bottom:1px dashed #334155; padding:2px 0;">
@@ -500,7 +512,7 @@ window.renderResults = (totals_x10, saMap, missingTargets, specialEffects_x10 = 
         const type = isS ? 'S' : 'A';
         const saId = `${item.name}::${item.rarity}`;
         const isTarget = selectedTargetSkills.includes(saId) || selectedTargetAbilities.includes(saId);
-        const hlStyle = isTarget ? 'border:1px solid var(--accent); background:rgba(34,197,94,0.1);' : '';
+        const hlStyle = isTarget ? 'border:1px solid var(--primary); background:var(--selected);' : '';
         const rarityClass = item.rarity ? `sa-${item.rarity.toLowerCase()}` : '';
         
         saDiv.innerHTML += `
@@ -598,65 +610,237 @@ window.renderInventory = () => {
     });
 };
 
-window.renderCardList = () => { 
-    const l = document.getElementById('masterList'); 
-    if (!l) return;
-    l.innerHTML = ''; 
-    
-    // インデックス逆順（新しい順）等が見やすいが、仕様書通りインデックス順で表示
-    cardsDB.forEach((c, idx) => {
-        const imgPath = `img/cards/${c.name}_${c.title}.png`;
+function cardOrderKey(card) {
+    return JSON.stringify([card.name, card.title]);
+}
+
+function cardsInImplementationOrder() {
+    return cardsDB.map((card,idx) => ({card,idx}))
+        .sort((a,b) => getImplementationOrder(b.card,b.idx)-getImplementationOrder(a.card,a.idx) || a.idx-b.idx)
+        .map(item => item.card);
+}
+
+let cardOrderDraft = null;
+let cardOrderDrag = null;
+let orderSaving = false;
+
+window.renderCardList = () => {
+    const list = document.getElementById('masterList');
+    if (!list) return;
+    list.replaceChildren();
+    list.classList.toggle('order-editing', !!cardOrderDraft);
+    const order = cardOrderDraft || cardsInImplementationOrder().map(cardOrderKey);
+    const cards = new Map(cardsDB.map((card,idx) => [cardOrderKey(card), {card,idx}]));
+    for (const key of order) {
+        const entry = cards.get(key);
+        if (!entry) continue;
+        const {card, idx} = entry;
         const div = document.createElement('div');
         div.className = 'admin-card-item';
+        div.dataset.orderKey = key;
         div.innerHTML = `
-            <img src="${imgPath}" class="admin-card-thumb" onerror="this.src='https://placehold.jp/333333/ffffff/100x133.png?text=NoImg'">
-            <div style="padding:5px; font-size:0.75rem; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${c.name}
-            </div>
-            <div style="padding:0 5px 25px 5px; font-size:0.6rem; color:#aaa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${c.title}
-            </div>
+            <img src="img/cards/${escapeHtml(card.name)}_${escapeHtml(card.title)}.png" class="admin-card-thumb" draggable="false" alt="" onerror="this.onerror=null;this.src='https://placehold.jp/333333/ffffff/100x133.png?text=No+Img'">
+            <div class="admin-card-name">${escapeHtml(card.name)}</div>
+            <div class="admin-card-title">${escapeHtml(card.title)}</div>
             <div class="admin-card-tools">
                 <button class="btn btn-sm btn-primary" onclick="loadCardToEditor(cardsDB[${idx}])">編集</button>
                 <button class="btn btn-sm" style="background:#ef4444;" onclick="deleteCard(${idx})">削除</button>
-            </div>
-        `;
-        l.appendChild(div);
-    });
+            </div>`;
+        if (cardOrderDraft) {
+            div.tabIndex = 0;
+            div.setAttribute('aria-label',card.name + ' ' + card.title + '、矢印キーで移動');
+            div.addEventListener('keydown', event => {
+                const delta = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-getOrderColumns(),ArrowDown:getOrderColumns()}[event.key];
+                if (!delta || orderSaving) return;
+                event.preventDefault();
+                moveOrderCard(key, cardOrderDraft.indexOf(key)+delta);
+            });
+        }
+        list.appendChild(div);
+    }
 };
+
+function getOrderColumns() {
+    return getComputedStyle(document.getElementById('masterList')).gridTemplateColumns.split(' ').length || 1;
+}
+
+window.startCardOrderEdit = () => {
+    if (!devAuthenticated) return alert('開発者認証が必要です。');
+    if (cardOrderDraft || orderSaving) return;
+    cardOrderDraft = cardsInImplementationOrder().map(cardOrderKey);
+    document.getElementById('btnOrderMode').hidden = true;
+    document.getElementById('orderEditActions').hidden = false;
+    document.getElementById('orderEditHint').hidden = false;
+    document.getElementById('btnSaveCard').disabled = true;
+    renderCardList();
+};
+
+window.cancelCardOrderEdit = () => {
+    if (orderSaving) return;
+    finishOrderDrag(false);
+    cardOrderDraft = null;
+    document.getElementById('btnOrderMode').hidden = false;
+    document.getElementById('orderEditActions').hidden = true;
+    document.getElementById('orderEditHint').hidden = true;
+    document.getElementById('btnSaveCard').disabled = false;
+    renderCardList();
+};
+
+function moveOrderCard(key, to) {
+    if (!cardOrderDraft) return;
+    const from = cardOrderDraft.indexOf(key);
+    to = Math.max(0,Math.min(cardOrderDraft.length-1,to));
+    if (from < 0 || from === to) return;
+    const list = document.getElementById('masterList');
+    const children = [...list.children];
+    const nodes = new Map(children.map(el=>[el.dataset.orderKey,el]));
+    const before = new Map(children.map(el=>[el,el.getBoundingClientRect()]));
+    cardOrderDraft.splice(from,1);
+    cardOrderDraft.splice(to,0,key);
+    const moved = nodes.get(key);
+    const target = children[to];
+    const focused = document.activeElement === moved;
+    if (from < to) target.after(moved);
+    else target.before(moved);
+    if (focused) moved.focus({preventScroll:true});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        for (const node of children) {
+            if (node === moved && cardOrderDrag) continue;
+            const old = before.get(node), now = node.getBoundingClientRect();
+            const dx = old.left-now.left, dy = old.top-now.top;
+            if (dx || dy) {
+                node.getAnimations().forEach(animation=>animation.cancel());
+                node.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'translate(0,0)'}],
+                    {duration:180,easing:'cubic-bezier(.2,.8,.2,1)'});
+            }
+        }
+    }
+}
+
+function startOrderDrag(event) {
+    if (!cardOrderDraft || cardOrderDrag || orderSaving || event.button !== 0) return;
+    const tile = event.target.closest('.admin-card-item');
+    if (!tile || !event.target.closest('.admin-card-thumb')) return;
+    const rect = tile.getBoundingClientRect();
+    cardOrderDrag = {
+        pointer:event.pointerId, key:tile.dataset.orderKey, tile, startX:event.clientX, startY:event.clientY,
+        x:event.clientX,y:event.clientY,offsetX:event.clientX-rect.left,offsetY:event.clientY-rect.top,
+        initialOrder:cardOrderDraft.slice(), ghost:null, frame:null
+    };
+    document.getElementById('masterList').setPointerCapture(event.pointerId);
+    event.preventDefault();
+}
+
+function moveOrderDrag(event) {
+    const drag = cardOrderDrag;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    drag.x = event.clientX; drag.y = event.clientY;
+    if (!drag.ghost && Math.hypot(drag.x-drag.startX,drag.y-drag.startY) < 5) return;
+    if (!drag.ghost) {
+        drag.ghost = drag.tile.cloneNode(true);
+        drag.ghost.classList.add('order-ghost');
+        drag.ghost.setAttribute('aria-hidden','true');
+        drag.ghost.style.width = drag.tile.getBoundingClientRect().width + 'px';
+        document.body.appendChild(drag.ghost);
+        drag.tile.classList.add('order-placeholder');
+        orderDragFrame();
+    }
+    event.preventDefault();
+}
+
+function orderDragFrame() {
+    const drag = cardOrderDrag;
+    if (!drag?.ghost) return;
+    drag.ghost.style.left = drag.x-drag.offsetX+'px';
+    drag.ghost.style.top = drag.y-drag.offsetY+'px';
+    const header = document.querySelector('.app-header').getBoundingClientRect();
+    const edge = 75;
+    if (drag.y < header.bottom+edge) window.scrollBy(0,-Math.ceil((header.bottom+edge-drag.y)/6));
+    else if (drag.y > innerHeight-edge) window.scrollBy(0,Math.ceil((drag.y-(innerHeight-edge))/6));
+    const list = document.getElementById('masterList');
+    const bounds = list.getBoundingClientRect();
+    const target = [...list.children].find(tile=>{
+        const x = drag.x-bounds.left, y = drag.y-bounds.top;
+        return x >= tile.offsetLeft && x < tile.offsetLeft+tile.offsetWidth &&
+            y >= tile.offsetTop && y < tile.offsetTop+tile.offsetHeight;
+    });
+    if (target && target !== drag.tile) {
+        // 移動中のカードがターゲットの位置に入ると、他のカードだけがスライドする。
+        moveOrderCard(drag.key,cardOrderDraft.indexOf(target.dataset.orderKey));
+    }
+    drag.frame = requestAnimationFrame(orderDragFrame);
+}
+
+function finishOrderDrag(cancel) {
+    if (!cardOrderDrag) return;
+    const drag = cardOrderDrag;
+    cardOrderDrag = null;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    drag.ghost?.remove();
+    drag.tile.classList.remove('order-placeholder');
+    const list = document.getElementById('masterList');
+    if (list.hasPointerCapture(drag.pointer)) list.releasePointerCapture(drag.pointer);
+    if (cancel && cardOrderDraft) {
+        cardOrderDraft = drag.initialOrder;
+        renderCardList();
+    }
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const list = document.getElementById('masterList');
+    list.addEventListener('pointerdown',startOrderDrag);
+    list.addEventListener('pointermove',moveOrderDrag);
+    list.addEventListener('pointerup',event=>{
+        const rect = list.getBoundingClientRect();
+        finishOrderDrag(event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom);
+    });
+    list.addEventListener('pointercancel',()=>finishOrderDrag(true));
+    document.addEventListener('keydown',event=>{
+        if (event.key === 'Escape' && cardOrderDrag) finishOrderDrag(true);
+    });
+});
+
+function activationTag(skill) {
+    return skill.activation_positions?.length
+        ? `<span class="tag sa-activation">${escapeHtml(skill.activation_positions.join('・'))}専用</span>` : '';
+}
 
 window.renderSAList = () => { 
     const l = document.getElementById('saList'); 
     if (!l) return;
     l.innerHTML = ''; 
+    const search = document.getElementById('saListSearch').value.trim().toLowerCase();
     
     const renderItem = (item, type) => {
+        if (!item.name.toLowerCase().includes(search)) return;
         // 旧データ判定
         const isLegacy = !item.rarity || (type==='skill' && !item.params);
         const warning = isLegacy ? '<i class="fa-solid fa-triangle-exclamation warning-icon" title="旧データ: 要更新"></i>' : '';
         const rarityClass = item.rarity ? `sa-${item.rarity.toLowerCase()}` : '';
         const rarityLabel = item.rarity ? item.rarity[0] : '-';
         
-        // ユニークID生成 (名前+レアリティ)
-        const uid = `${type}::${item.name}::${item.rarity||'legacy'}`;
-
-        return `
-        <div class="list-item">
-            <div style="display:flex; align-items:center;">
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `
+            <div class="sa-list-title">
                 <span class="sa-type-badge ${rarityClass}">${rarityLabel}</span>
                 <span class="tag ${type==='skill'?'tag-skill':'tag-ability'}">${type==='skill'?'S':'A'}</span>
-                <span style="font-weight:bold; font-size:0.85rem;">${item.name}</span>
-                ${warning}
+                <strong>${escapeHtml(item.name)}</strong>
+                ${warning}${activationTag(item)}
             </div>
             <div style="display:flex;gap:5px;">
-                <button class="btn-edit" onclick="loadSA('${type}','${item.name}', '${item.rarity||''}')">編集</button>
-                <button class="btn-edit" style="background:#ef4444;" onclick="deleteSA('${type}','${item.name}', '${item.rarity||''}')">削除</button>
-            </div>
-        </div>`;
+                <button class="btn-edit">編集</button>
+                <button class="btn-edit" style="background:#ef4444;">削除</button>
+            </div>`;
+        const [edit, remove] = row.querySelectorAll('button');
+        edit.onclick = () => loadSA(type, item.name, item.rarity || '');
+        remove.onclick = () => deleteSA(type, item.name, item.rarity || '');
+        l.appendChild(row);
     };
 
-    skillsDB.forEach(s => l.innerHTML += renderItem(s, 'skill')); 
-    abilitiesDB.forEach(a => l.innerHTML += renderItem(a, 'ability')); 
+    skillsDB.forEach(s => renderItem(s, 'skill'));
+    abilitiesDB.forEach(a => renderItem(a, 'ability'));
+    if (!l.children.length) l.textContent = '該当するスキル・アビリティはありません（0件）';
 };
 
 // --- 【書き換え対象】window.initEditors ---
@@ -683,15 +867,16 @@ window.initEditors = () => {
         editPosGrid.innerHTML = '';
         Object.keys(POS_MAP).forEach(p => {
             const group = POS_GROUPS[p] || 'df';
-            const chip = document.createElement('div');
+            const chip = document.createElement('button');
             chip.className = 'pos-chip';
             chip.innerText = p;
             chip.dataset.pos = p;
             chip.dataset.group = group;
+            chip.setAttribute('aria-pressed', 'false');
             chip.onclick = () => toggleEditPos(p, chip);
             editPosGrid.appendChild(chip);
         });
-        updateEditStyleOptions();
+        restoreEditPosFilter();
     }
     
     // アビリティ用対象パラメータボタン生成 (7列グリッド)
@@ -725,6 +910,18 @@ window.initEditors = () => {
         for(let i=0; i<9; i++) passGrid.innerHTML += `<div class="area-cell" onclick="this.classList.toggle('active')"></div>`;
     }
     
+    // フォーメーションと同じ略称を使い、選択状態は別のグループに保持
+    const activationGroup = document.getElementById('saActivationPosGroup');
+    activationGroup.replaceChildren();
+    document.querySelectorAll('#saFormationPosGroup .pos-chip').forEach(pos => {
+        const button = document.createElement('button');
+        button.className = pos.className;
+        button.dataset.group = 'saActivation';
+        button.textContent = button.dataset.val = pos.dataset.val;
+        button.setAttribute('aria-pressed', 'false');
+        button.onclick = () => toggleSaBtnChipMulti(button);
+        activationGroup.appendChild(button);
+    });
     renderSkillTypeBtnChips(); // スキル種類ボタン群のレンダリング
     
     // パラメータ初期1枠配置
@@ -744,61 +941,80 @@ window.selectEditRarity = (rarity) => {
     document.getElementById('editRarity').value = rarity;
 };
 
-window.toggleEditPos = (pos, btn) => {
-    btn.classList.toggle('active');
+function selectEditRelease(value, markDirty = true) {
+    document.querySelectorAll('#editReleaseGroup button').forEach(btn => {
+        const selected = btn.dataset.release === value;
+        btn.classList.toggle('active', selected);
+        btn.setAttribute('aria-pressed', selected);
+    });
+    if (markDirty) isCardEditorDirty = true;
+}
+
+// ポジションはカード属性でなく、管理フォーム内の絞り込みとして扱う。
+function activeEditorPositions() {
+    return [...document.querySelectorAll('#editPosGroup .pos-chip.active')].map(b=>b.dataset.pos);
+}
+
+function restoreEditPosFilter() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('tra_edit_style_positions') || '[]'); } catch {}
+    if (!Array.isArray(saved)) saved = [];
+    document.querySelectorAll('#editPosGroup .pos-chip').forEach(btn=>{
+        const active = saved.includes(btn.dataset.pos);
+        btn.classList.toggle('active',active);
+        btn.setAttribute('aria-pressed',String(active));
+    });
+    setEditPosOpen(localStorage.getItem('tra_edit_style_filter_open') === 'true');
+}
+
+function setEditPosOpen(open) {
+    const btn = document.getElementById('editPosToggle');
+    btn.textContent = open ? '閉じる' : '開く';
+    btn.setAttribute('aria-expanded',String(open));
+    const group = document.getElementById('editPosGroup');
+    group.hidden = !open;
+    localStorage.setItem('tra_edit_style_filter_open',String(open));
+    document.getElementById('editPosSummary').textContent = open ? (activeEditorPositions().join('・') || '指定なし') : '';
     updateEditStyleOptions();
-};
+}
 
 window.updateEditStyleOptions = () => {
-    const activePos = Array.from(document.querySelectorAll('#editPosGroup .pos-chip.active')).map(b => b.dataset.pos);
-    
-    // 選択されたポジションから候補となるスタイルを抽出
-    const stylesSet = new Set();
-    activePos.forEach(p => {
-        if (POS_MAP[p]) POS_MAP[p].forEach(s => stylesSet.add(s));
-    });
-    
-    // ポジションが未選択の場合は全スタイルを表示
-    let availableStyles = Array.from(stylesSet);
-    if (activePos.length === 0) {
-        Object.values(POS_MAP).forEach(arr => arr.forEach(s => stylesSet.add(s)));
-        availableStyles = Array.from(stylesSet);
-    }
-    
-    const currentStyleInput = document.getElementById('editPlayStyle');
-    let currentStyle = currentStyleInput.value;
-    
-    // 選択中のスタイルが現在の候補になければクリア
-    if (currentStyle && !availableStyles.includes(currentStyle)) {
-        currentStyle = "";
-        currentStyleInput.value = "";
-    }
-
+    const group = document.getElementById('editPosGroup');
+    const active = group.hidden ? [] : activeEditorPositions();
+    const possible = active.length ? new Set(active.flatMap(pos=>POS_MAP[pos]||[])) : new Set(orderedPlayStyles());
+    const input = document.getElementById('editPlayStyle');
+    if (input.value && STYLE_ICONS[input.value]) possible.add(input.value);
     const grid = document.getElementById('editStyleGroup');
-    if (!grid) return;
-    grid.innerHTML = '';
-    
-    availableStyles.forEach(s => {
-        const iconCode = STYLE_ICONS[s] || 'ST';
-        const card = document.createElement('div');
-        card.className = `style-card ${s === currentStyle ? 'active' : ''}`;
-        card.innerHTML = `
-            <img src="img/styles/${iconCode}.png" onerror="this.src='https://placehold.jp/24/333333/ffffff/60x40.png?text=${iconCode}'">
-            <span>${s}</span>
-        `;
-        card.onclick = () => selectEditStyle(s);
-        grid.appendChild(card);
+    grid.replaceChildren();
+    const suggestions = document.getElementById('styleSuggestions');
+    if (suggestions) suggestions.replaceChildren(...orderedPlayStyles().map(style=>{
+        const option=document.createElement('option');option.value=style;return option;
+    }));
+    orderedPlayStyles().filter(style=>possible.has(style)).forEach(style=>{
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='style-card admin-style-icon'+(style===input.value?' active':'');
+        button.dataset.style=style;
+        button.title=style;
+        button.setAttribute('aria-label',style);
+        button.setAttribute('aria-pressed',String(style===input.value));
+        const icon=document.createElement('img');
+        icon.src='img/styles/'+STYLE_ICONS[style]+'.png';
+        icon.alt=style;
+        button.appendChild(icon);
+        button.onclick=()=>selectEditStyle(style);
+        grid.append(button);
     });
-
-    updateStyleBonusButtonName(currentStyle);
+    document.getElementById('editSelectedStyleLabel').textContent = input.value ? '選択中：'+input.value : '未選択';
+    updateStyleBonusButtonName(input.value);
 };
 
 window.selectEditStyle = (style) => {
-    document.getElementById('editPlayStyle').value = style;
-    document.querySelectorAll('#editStyleGroup .style-card').forEach(c => {
-        c.classList.toggle('active', c.querySelector('span').innerText === style);
-    });
-    updateStyleBonusButtonName(style);
+    const input=document.getElementById('editPlayStyle');
+    input.value=style;
+    delete input.dataset.inferred;
+    updateEditStyleOptions();
+    isCardEditorDirty=true;
 };
 
 window.updateStyleBonusButtonName = (style) => {
@@ -826,7 +1042,9 @@ window.selectEditRarity = (rarity) => {
 };
 
 window.toggleEditPos = (pos, btn) => {
-    btn.classList.toggle('active');
+    btn.setAttribute('aria-pressed', btn.classList.toggle('active'));
+    localStorage.setItem('tra_edit_style_positions',JSON.stringify(activeEditorPositions()));
+    setEditPosOpen(true);
 };
 
 window.addPlayStyleBonus = () => {
@@ -885,7 +1103,7 @@ window.searchSkillCandidates = (text) => {
             
             div.innerHTML = `
                 <span class="sa-badge ${rClass}">${item.type}</span>
-                <span style="font-weight:bold;">${item.name}</span>
+                <span style="font-weight:bold;">${escapeHtml(item.name)}</span>
                 <span style="font-size:0.65rem; color:#aaa; margin-left:auto;">${r}</span>
             `;
             
@@ -913,16 +1131,22 @@ document.addEventListener('click', (e) => {
 // 2. 追加処理
 window.addSkillToCard = (name, rarity) => {
     // 重複チェック
-    const exists = currentEditingSkills.some(s => s.name === name && s.rarity === rarity);
+    const card = { rarity: document.getElementById('editRarity').value };
+    const exists = currentEditingSkills.some(ref => {
+        const s = resolveCardSA(card, ref);
+        return s.name === name && s.rarity === rarity;
+    });
     if (exists) return;
 
     currentEditingSkills.push({ name, rarity });
+    isCardEditorDirty = true;
     renderLinkedSkills();
 };
 
 // 3. 削除処理
 window.removeSkillFromCard = (index) => {
     currentEditingSkills.splice(index, 1);
+    isCardEditorDirty = true;
     renderLinkedSkills();
 };
 
@@ -932,7 +1156,9 @@ window.renderLinkedSkills = () => {
     if (!list) return;
     list.innerHTML = '';
 
-    currentEditingSkills.forEach((item, idx) => {
+    const card = { rarity: document.getElementById('editRarity').value };
+    currentEditingSkills.forEach((ref, idx) => {
+        const item = resolveCardSA(card, ref);
         const div = document.createElement('div');
         const r = item.rarity || 'Gold';
         // 左線の色クラス
@@ -941,18 +1167,17 @@ window.renderLinkedSkills = () => {
         const badgeClass = `sa-${r.toLowerCase()}`;
         
         // SかAか判定 (DB検索)
-        const isS = skillsDB.some(s => s.name === item.name && s.rarity === item.rarity);
+        const isS = item.isSkill;
         const typeLabel = isS ? 'S' : 'A';
 
         div.className = `linked-skill-tag ${borderClass}`;
         div.innerHTML = `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span class="sa-badge ${badgeClass}">${typeLabel}</span>
-                <span style="font-weight:bold; font-size:0.8rem;">${item.name}</span>
+                <span style="font-weight:bold; font-size:0.8rem;">${escapeHtml(item.name)}</span>
             </div>
-            <button class="remove-skill-btn" onclick="removeSkillFromCard(${idx})">
-                <i class="fa-solid fa-xmark"></i>
-            </button>
+            ${isS ? `<button class="btn-edit" onclick="openCardSkillEditor(${idx})">編集</button>` : ''}
+            <button class="remove-skill-btn" aria-label="カードから外す" onclick="removeSkillFromCard(${idx})">×</button>
         `;
         list.appendChild(div);
     });
@@ -1120,6 +1345,12 @@ window.loadCardToEditor = (d) => {
     // フォームリセット
     isCardEditorDirty = false;
     document.getElementById('cardImgUpload').value = ''; 
+    selectEditRelease(d ? getReleaseType(d) : 'permanent', false);
+    document.getElementById('cardGrowthDetails').open = false;
+    const styleInput = document.getElementById('editPlayStyle');
+    styleInput.value = '';
+    delete styleInput.dataset.inferred;
+    restoreEditPosFilter();
 
     if(!d) {
         // 新規作成時の初期化
@@ -1130,11 +1361,6 @@ window.loadCardToEditor = (d) => {
         document.getElementById('editSpecialEffectList').innerHTML = '';
         document.getElementById('editGrowth').value = "6"; 
         selectEditRarity('SSR');
-        
-        // ポジションとスタイルをリセット
-        document.querySelectorAll('#editPosGroup .pos-chip').forEach(btn => btn.classList.remove('active'));
-        document.getElementById('editPlayStyle').value = "";
-        updateEditStyleOptions();
         
         // スキルリストリセット
         currentEditingSkills = [];
@@ -1164,47 +1390,25 @@ window.loadCardToEditor = (d) => {
     selectEditRarity(d.rarity);
     document.getElementById('editGrowth').value = d.growth_rate || "6";
 
-    // ポジションの復元
-    const positions = d.positions || [];
-    document.querySelectorAll('#editPosGroup .pos-chip').forEach(btn => {
-        btn.classList.toggle('active', positions.includes(btn.dataset.pos));
-    });
-    
-    // 選択されたポジションをもとにスタイル候補を生成
-    updateEditStyleOptions();
-
     // プレースタイルの推測または復元
-    let pStyle = d.play_style || "";
-    if (!pStyle && d.bonuses && d.bonuses.length > 0) {
-        pStyle = d.bonuses[0].type; 
-    } else if (!pStyle && d.bonus_type) {
-        pStyle = d.bonus_type; 
-    }
+    const pStyle = getCardMainStyle(d);
     if (pStyle) {
         selectEditStyle(pStyle);
+        if (!d.play_style) styleInput.dataset.inferred = pStyle;
+        isCardEditorDirty = false;
     }
 
     // スキルリストの展開
-    currentEditingSkills = []; 
-    if (d.abilities && Array.isArray(d.abilities)) {
-        d.abilities.forEach(ab => {
-            if (typeof ab === 'object' && ab !== null) {
-                currentEditingSkills.push({ name: ab.name, rarity: ab.rarity });
-            } else {
-                const guessedRarity = (d.rarity === 'SSR') ? 'Gold' : 'Silver';
-                currentEditingSkills.push({ name: ab, rarity: guessedRarity });
-            }
-        });
-    }
+    currentEditingSkills = (d.abilities || []).slice();
     renderLinkedSkills(); 
     
     // ステータス
-    document.querySelectorAll('.edit-val').forEach(i => i.value = d.stats[i.dataset.stat] || '');
+    document.querySelectorAll('.edit-val').forEach(i => i.value = d.stats[i.dataset.stat] ?? '');
     
     // ボーナス
     const bList = document.getElementById('editBonusList');
     bList.innerHTML = '';
-    if (d.bonuses) {
+    if (d.bonuses?.length) {
         d.bonuses.forEach(b => addBonusRow(b.type, b.value));
     } else if (d.bonus_type) {
         addBonusRow(d.bonus_type, d.bonus_value);
@@ -1266,51 +1470,167 @@ window.setAbilityCondition = (cond) => {
     });
 };
 
-// --- 【書き換え対象】addSkillParamRow ---
-window.addSkillParamRow = (target='', vals=[]) => {
+// カードとスキルを別々の下書きとして扱い、同じフォームをダイアログに移す。
+function openCardSkillEditor(index) {
+    const dialog = document.getElementById('cardSkillDialog');
+    const isNew = index === undefined;
+    const ref = isNew ? null : resolveCardSA(
+        { rarity: document.getElementById('editRarity').value }, currentEditingSkills[index]
+    );
+    document.getElementById('cardSkillTitle').textContent = isNew ? 'スキル新規追加' : 'スキル編集';
+    document.getElementById('cardSkillMount').appendChild(document.getElementById('saEditor'));
+    dialog.appendChild(document.getElementById('skillParamSelectModal'));
+    loadSA('skill', ref?.name, ref?.rarity);
+    document.getElementById('btnSaveSA').textContent = isNew ? '保存してカードに追加' : 'スキルを保存';
+    dialog.showModal();
+    document.getElementById('cardSkillMount').scrollTop = 0;
+    document.getElementById('saName').focus();
+}
+
+function cancelCardSkillEditor(event) {
+    if (document.getElementById('btnSaveSA').disabled) {
+        event.preventDefault();
+        return;
+    }
+    if (currentEditingParamBtn) {
+        event.preventDefault();
+        closeParamSelectDialog();
+    }
+}
+
+function restoreSkillEditor() {
+    closeParamSelectDialog();
+    document.body.appendChild(document.getElementById('skillParamSelectModal'));
+    document.getElementById('view-admin-skill').prepend(document.getElementById('saEditor'));
+    document.getElementById('btnSaveSA').textContent = '保存';
+}
+
+// 既存値および修正済みの候補値は保持する。分母が未確認の銅・虹には補完しない。
+function suggestSkillValues(row) {
+    const d = { Gold: 16, Silver: 15 }[getSaBtnChipVal('saRarity')];
+    const inputs = row.querySelectorAll('input[type="number"]');
+    const base = inputs[0].valueAsNumber;
+    inputs.forEach((input, i) => {
+        if (!i || (input.value !== '' && !input.dataset.suggested)) return;
+        if (d && Number.isFinite(base)) {
+            input.value = base * (d + i) / d;
+            input.dataset.suggested = 'true';
+        } else {
+            input.value = '';
+            delete input.dataset.suggested;
+        }
+    });
+}
+
+window.addSkillParamRow = (target='', vals=[], recipient='self') => {
     const container = document.getElementById('saParamRows');
     if (!container) return;
 
     const div = document.createElement('div');
     div.className = 'param-input-group';
-    
-    const v1 = vals[0] || ''; const v2 = vals[1] || ''; const v3 = vals[2] || '';
-    const v4 = vals[3] || ''; const v5 = vals[4] || '';
-
-    const labelText = target ? target : "パラメータを選択";
-    const textStyle = target ? "color:#fff; font-weight:bold;" : "color:#94a3b8;";
-
     div.innerHTML = `
-        <button class="btn btn-sm param-select-trigger" data-stat="${target}" onclick="openParamSelectDialog(this)" style="font-size:0.7rem; padding:4px 2px; background:#0f172a; border:1px solid #475569; ${textStyle} text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">
-            ${labelText}
-        </button>
-        <input type="number" placeholder="L1" value="${v1}">
-        <input type="number" placeholder="L2" value="${v2}">
-        <input type="number" placeholder="L3" value="${v3}">
-        <input type="number" placeholder="L4" value="${v4}">
-        <input type="number" placeholder="L5" value="${v5}">
-        <button class="btn btn-sm" style="background:#ef4444; padding:0;" onclick="this.parentElement.remove()">×</button>
+        <div class="param-controls">
+            <select class="param-recipient" aria-label="能力上昇の対象">
+                <option value="self">自分</option><option value="ally">味方</option>
+            </select>
+            <button class="btn btn-sm param-select-trigger" data-stat="${escapeHtml(target)}" onclick="openParamSelectDialog(this)">${escapeHtml(target || 'パラメータを選択')}</button>
+            <button class="remove-skill-btn" aria-label="この行を削除" onclick="this.closest('.param-input-group').remove()">×</button>
+        </div>
+        ${Array.from({length:5}, (_, i) => `<label>Lv.${i + 1}<input type="number" step="any" value="${escapeHtml(vals[i] ?? '')}"></label>`).join('')}
     `;
-    
+    div.querySelector('select').value = recipient;
+    const first = div.querySelector('input');
+    first.oninput = () => suggestSkillValues(div);
+    div.addEventListener('input', e => { delete e.target.dataset.suggested; });
     container.appendChild(div);
+};
+
+// オプションは表示状態だけを管理する。入力と保存は既存のチップ・エリアを使う。
+const SA_OPTION_SECTIONS = {
+    formation: 'saOptionFormation',
+    activation: 'saOptionActivation',
+    induced: 'saOptionInduced',
+    pass: 'saOptionPass'
+};
+const SA_OPTION_GROUPS = {
+    formation: 'saFormPos',
+    activation: 'saActivation',
+    induced: 'saAddEffect'
+};
+
+function visibleSaOptions() {
+    return Object.keys(SA_OPTION_SECTIONS).filter(key=>!document.getElementById(SA_OPTION_SECTIONS[key]).hidden);
+}
+
+function setVisibleSaOptions(options) {
+    for (const [key,id] of Object.entries(SA_OPTION_SECTIONS)) {
+        document.getElementById(id).hidden = !options.includes(key);
+    }
+    document.getElementById('saOptionCount').textContent = options.length ? options.length+'項目選択中' : '未選択';
+}
+
+function hasSaOptionValue(key) {
+    if (key === 'pass') {
+        return currentPassTargetMode !== 'none' || getSaBtnChipMultiVals('saPassPriority').length > 0 ||
+            getSaBtnChipMultiVals('saPassPos').length > 0 ||
+            !!document.querySelector('#saPassTargetGrid .area-cell.active');
+    }
+    return getSaBtnChipMultiVals(SA_OPTION_GROUPS[key]).length > 0;
+}
+
+function clearSaOptionValue(key) {
+    if (key === 'pass') {
+        setPassTargetMode('none');
+        setSaBtnChipMultiVals('saPassPos',[]);
+        setSaBtnChipMultiVals('saPassPriority',[]);
+        document.querySelectorAll('#saPassTargetGrid .area-cell.active').forEach(cell=>cell.classList.remove('active'));
+    } else {
+        setSaBtnChipMultiVals(SA_OPTION_GROUPS[key],[]);
+    }
+}
+
+window.openSaOptionsDialog = () => {
+    const visible = visibleSaOptions();
+    const dialog = document.getElementById('saOptionsDialog');
+    dialog.querySelectorAll('[data-option]').forEach(button=>{
+        button.setAttribute('aria-pressed',String(visible.includes(button.dataset.option)));
+    });
+    dialog.showModal();
+};
+
+window.toggleSaOptionChoice = button => {
+    button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed') !== 'true'));
+};
+
+window.applySaOptions = () => {
+    const dialog = document.getElementById('saOptionsDialog');
+    const options = [...dialog.querySelectorAll('[data-option][aria-pressed="true"]')].map(button=>button.dataset.option);
+    const removed = visibleSaOptions().filter(key=>!options.includes(key));
+    if (removed.some(hasSaOptionValue) && !confirm('選択を外したオプションの入力内容をクリアしますか？')) return;
+    removed.forEach(clearSaOptionValue);
+    setVisibleSaOptions(options);
+    dialog.close();
+    document.getElementById('btnSaOptions').focus({preventScroll:true});
 };
 
 // --- 【書き換え対象】window.loadSA ---
 window.loadSA = (type, name, rarity) => { 
     const db = type === 'skill' ? skillsDB : abilitiesDB;
-    const item = db.find(i => i.name === name && (!rarity || i.rarity === rarity)); 
+    const item = name ? db.find(i => i.name === name && (rarity === undefined || (i.rarity || '') === rarity)) : {};
     if(!item) return; 
 
-    const editor = document.getElementById('saEditor');
-    editor.dataset.originalName = item.name;
+    const editor = document.getElementById(type === 'skill' ? 'skillAdminForm' : 'abilityAdminForm');
+    editor.dataset.originalName = item.name || '';
     editor.dataset.originalRarity = item.rarity || ""; 
-    editor.dataset.isEditMode = "true";
+    editor.dataset.isEditMode = String(!!item.name);
 
     switchAdminSaTab(type);
 
     if (type === 'skill') {
-        document.getElementById('saName').value = item.name;
+        document.getElementById('saName').value = item.name || '';
+        document.getElementById('saCustomSituationInput').value = '';
         setSaBtnChipVal('saRarity', item.rarity || 'Gold');
+        setSaBtnChipMultiVals('saActivation', item.activation_positions || []);
         
         // 1. フォーメーション条件 (複数)
         setSaBtnChipMultiVals('saFormPos', item.formation_condition || []);
@@ -1323,37 +1643,27 @@ window.loadSA = (type, name, rarity) => {
         });
 
         // 3. 発動条件
-        setSaBtnChipVal('saSkillType', item.skill_type || ALL_SKILL_TYPES[0]);
+        setSaBtnChipVal('saSkillType', skillEditorType(item));
         
         // シチュエーション (複数対応・旧データ互換)
-        let situations = [];
-        if (Array.isArray(item.situation)) {
-            situations = item.situation;
-        } else if (item.situation) {
-            situations = [item.situation];
-        }
+        const situations = skillSituations(item);
         situations.forEach(s => addCustomSituationCandidateWithVal(s));
         setSaBtnChipMultiVals('saSituation', situations);
 
         // 4. 効果
         const pContainer = document.getElementById('saParamRows');
         pContainer.innerHTML = '';
-        if (item.params && Array.isArray(item.params) && item.params.length > 0) {
-            item.params.forEach(p => addSkillParamRow(p.stat, p.values));
-        } else {
-            addSkillParamRow();
-        }
+        (item.params || []).forEach(p => addSkillParamRow(p.stat, p.values));
+        (item.ally_params || []).forEach(p => addSkillParamRow(p.stat, p.values, 'ally'));
+        if (!pContainer.children.length) addSkillParamRow();
         
         // 追加効果 (複数対応・旧データ互換)
-        let addEffects = [];
-        if (Array.isArray(item.additional_effect)) {
-            addEffects = item.additional_effect;
-        } else if (item.additional_effect) {
-            addEffects = [item.additional_effect];
-        }
+        const addEffects = normalizeSkillValues(item.additional_effect);
         setSaBtnChipMultiVals('saAddEffect', addEffects);
 
         // 5. パスターゲット
+        setSaBtnChipMultiVals('saPassPos', []);
+        document.querySelectorAll('#saPassTargetGrid .area-cell').forEach(c => c.classList.remove('active'));
         if (item.pass_target) {
             if (item.pass_target.pos && item.pass_target.pos.length > 0) {
                 setPassTargetMode('pos');
@@ -1376,13 +1686,15 @@ window.loadSA = (type, name, rarity) => {
             } else if (item.pass_target.priority_skill_type) {
                 priorities = [item.pass_target.priority_skill_type];
             }
-            setSaBtnChipMultiVals('saPassPriority', priorities);
+            setSaBtnChipMultiVals('saPassPriority', normalizeSkillValues(priorities));
         } else {
             setPassTargetMode('none');
             setSaBtnChipMultiVals('saPassPriority', []);
         }
 
         document.getElementById('saNote').value = item.note || '';
+        document.getElementById('saLegacyNote').hidden = !item.note;
+        setVisibleSaOptions(Object.keys(SA_OPTION_SECTIONS).filter(hasSaOptionValue));
 
     } else {
         // Ability
@@ -1395,7 +1707,10 @@ window.loadSA = (type, name, rarity) => {
         });
     }
 
-    showTab('admin-skill');
+    if (!editor.closest('#cardSkillDialog')) {
+        showTab('admin-skill');
+        document.getElementById('saEditor').scrollIntoView({ block: 'start' });
+    }
 };
 
 window.toggleAreaGrid = () => { 
@@ -1421,7 +1736,7 @@ window.openSaveModal = () => {
     const modal = document.getElementById('profileModal');
     const title = document.getElementById('profileModalTitle');
     const content = document.getElementById('profileModalContent');
-    title.innerText = "現在のステータスを保存";
+    title.innerText = "現在の編成を保存";
     content.innerHTML = `
         <div style="margin-bottom:10px;">
             <label style="font-size:0.75rem; color:#94a3b8;">保存名 (例: ハーランドLv1)</label>
@@ -1430,6 +1745,7 @@ window.openSaveModal = () => {
         <button class="btn btn-accent" onclick="execSaveProfile()">保存する</button>
     `;
     modal.style.display = 'flex'; 
+    document.getElementById('modalProfileName').value = currentFormationName;
     document.getElementById('modalProfileName').focus();
 };
 
@@ -1437,7 +1753,7 @@ window.openLoadModal = () => {
     const modal = document.getElementById('profileModal');
     const title = document.getElementById('profileModalTitle');
     const content = document.getElementById('profileModalContent');
-    title.innerText = "保存済みデータの読込";
+    title.innerText = "保存済み編成の読込";
     content.innerHTML = `<div id="profileLoadList" style="display:flex; flex-direction:column; gap:5px;"></div>`;
     const list = document.getElementById('profileLoadList');
     const keys = Object.keys(profiles || {}).sort();
@@ -1447,10 +1763,20 @@ window.openLoadModal = () => {
         keys.forEach(name => {
             const row = document.createElement('div');
             row.style.cssText = "display:flex; justify-content:space-between; align-items:center; background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155;";
-            row.innerHTML = `
-                <div style="font-weight:bold; font-size:0.9rem; cursor:pointer; flex:1;" onclick="execLoadProfile('${name}')">${name}</div>
-                <button class="btn btn-sm" style="width:auto; background:#ef4444; margin-left:10px;" onclick="execDeleteProfile('${name}')">削除</button>
-            `;
+            const load=document.createElement('button');
+            load.className='btn profile-load-btn';
+            load.textContent=name;
+            const saved=profiles[name];
+            const info=document.createElement('small');
+            info.textContent=[saved.pos,saved.style,saved.sim ? (saved.sim.slots||[]).filter(Boolean).length+'枚' : '選手情報'].filter(Boolean).join(' / ');
+            load.appendChild(info);
+            load.onclick=()=>execLoadProfile(name);
+            const remove=document.createElement('button');
+            remove.className='btn btn-sm';
+            remove.textContent='削除';
+            remove.style.background='#ef4444';
+            remove.onclick=()=>execDeleteProfile(name);
+            row.append(load,remove);
             list.appendChild(row);
         });
     }
@@ -1886,7 +2212,7 @@ window.openSaModal = (name, rarity = null, level = 1) => {
     let html = `
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; border-bottom:1px solid #334155; padding-bottom:8px;">
             <span class="${badgeClass}" style="font-size:0.9rem; padding:4px 8px;">${typeLabel}</span>
-            <div style="font-weight:bold; font-size:1.2rem; flex:1;">${target.name}</div>
+            <div style="font-weight:bold; font-size:1.2rem; flex:1;">${escapeHtml(target.name)} ${activationTag(target)}</div>
         </div>
     `;
 
@@ -1900,11 +2226,11 @@ window.openSaModal = (name, rarity = null, level = 1) => {
         }
 
         // 2. 発動条件
-        const situations = Array.isArray(target.situation) ? target.situation : (target.situation ? [target.situation] : []);
+        const situations = skillSituations(target);
         html += `<div style="margin-bottom:8px;">
             <label style="font-size:0.7rem; color:#94a3b8; display:block; margin-bottom:2px;">【発動条件】</label>
             <div style="display:flex; flex-wrap:wrap; gap:4px;">`;
-        if (target.skill_type) html += `<span class="tag tag-skill">${target.skill_type}</span>`;
+        skillCategories(target).forEach(type=> html += `<span class="tag tag-skill">${escapeHtml(type)}</span>`);
         situations.forEach(st => {
             html += `<span class="tag" style="background:#334155; color:#fff;">${st}</span>`;
         });
@@ -1914,8 +2240,10 @@ window.openSaModal = (name, rarity = null, level = 1) => {
         html += `<div style="margin-bottom:8px;">
             <label style="font-size:0.7rem; color:#94a3b8; display:block; margin-bottom:2px;">【効果】</label>
             <div class="card-box" style="margin-bottom:0;">`;
-        if (target.params && target.params.length > 0) {
-            target.params.forEach(p => {
+        for (const [recipient, params] of [['自分', target.params], ['味方', target.ally_params]]) {
+            if (!params?.length) continue;
+            html += `<h5 class="sa-param-heading">${recipient}の能力上昇</h5>`;
+            params.forEach(p => {
                 const val = p.values[skillLv - 1] !== undefined ? p.values[skillLv - 1] : (p.values[0] || 0);
                 html += `
                 <div class="sa-modal-param-row">
@@ -1926,7 +2254,7 @@ window.openSaModal = (name, rarity = null, level = 1) => {
         }
         
         // 追加効果 (複数誘発)
-        const addEffects = Array.isArray(target.additional_effect) ? target.additional_effect : (target.additional_effect ? [target.additional_effect] : []);
+        const addEffects = normalizeSkillValues(target.additional_effect);
         if (addEffects.length > 0) {
             const addStr = addEffects.map(e => `誘発：${e}`).join(' / ');
             html += `<div style="margin-top:6px; border-top:1px dashed #444; padding-top:4px; font-size:0.8rem; color:var(--primary); font-weight:bold;">${addStr}</div>`;
@@ -1940,7 +2268,7 @@ window.openSaModal = (name, rarity = null, level = 1) => {
                 ptText += `ターゲット: ${target.pass_target.pos.join('/')}`;
             }
             
-            const priorities = Array.isArray(target.pass_target.priority_skill_type) ? target.pass_target.priority_skill_type : (target.pass_target.priority_skill_type ? [target.pass_target.priority_skill_type] : []);
+            const priorities = normalizeSkillValues(target.pass_target.priority_skill_type);
             if (priorities.length > 0) {
                 if (ptText) ptText += ' / ';
                 ptText += `優先：${priorities.join('・')}スキル所持`;
@@ -2044,31 +2372,39 @@ window.closeSaModal = () => {
 
 // シミュレータからのカード選択開始
 window.startSimCardSelection = (slotIndex) => {
-    simSelectState.active = true;
+    if (simSelectState.active) return;
+    // 代用検索も元のオブジェクトごと退避し、候補選択の間だけ独立した条件に切り替える。
+    simSelectState.saved = { dbFilter, substituteSearch, appMode, viewType, isSelectMode, scrollY: window.scrollY };
+    isSelectMode = false;
+    document.getElementById('bulkActionBar').classList.remove('active');
     simSelectState.slotIndex = slotIndex;
-    
-    // UI制御用属性セット
+    simSelectState.active = true;
+    dbFilter = createDbFilter();
+    substituteSearch = { active: false, targetCard: null };
+    syncDbSearch();
     document.body.setAttribute('data-sim-selecting', 'true');
-    
-    // 強制的に所持カードモードへ
     setAppMode('mycards');
-    
-    // 画面をDBビューへ切り替え
     switchView('database');
-    
-    // 検索窓をクリアしておく
-    clearSearch();
+    window.scrollTo(0, 0);
 };
 
-// 選択キャンセル
+// 中断・セットの両方で一覧の表示形式と条件、元のスロットのスクロール位置を復元する。
 window.cancelSimCardSelection = () => {
+    if (!simSelectState.active) return;
+    const saved = simSelectState.saved;
     simSelectState.active = false;
     simSelectState.slotIndex = null;
-    
+    simSelectState.saved = null;
+    dbFilter = saved.dbFilter;
+    substituteSearch = saved.substituteSearch;
+    syncDbSearch();
     document.body.removeAttribute('data-sim-selecting');
-    
-    // シミュレータへ戻る
+    viewType = saved.viewType;
+    setAppMode(saved.appMode);
+    isSelectMode = saved.isSelectMode;
+    document.getElementById('bulkActionBar').classList.toggle('active', isSelectMode);
     switchView('sim');
+    window.scrollTo(0, saved.scrollY);
 };
 
 window.renderSimCardPicker = () => {
@@ -2407,6 +2743,95 @@ window.toggleSortAllParams = (checked) => {
     });
 };
 
+// --- シミュレーター編成の画像出力 ---
+window.exportSimulationImage = async () => {
+    if (typeof html2canvas !== 'function') {
+        alert('画像生成ライブラリが読み込まれていません。');
+        return;
+    }
+    const button = document.getElementById('btnExportSimImage');
+    if (button.disabled) return;
+    button.disabled = true;
+    const panel = document.createElement('section');
+    panel.className = 'sim-image-export';
+    try {
+        updateCalc();
+        const title = document.createElement('h1');
+        title.textContent = 'Traindex / ' + (currentFormationName || '育成編成');
+        const settings = document.createElement('p');
+        const condition = document.querySelector('.cond-btn.active')?.textContent.trim() || document.getElementById('conditionMod').value;
+        const rarity = document.querySelector('#btnRarity'+selectedTargetRarity)?.textContent.trim();
+        const policy = {balanced:'バランス',ovr:'総合値',custom:'特化'}[currentSimMode];
+        settings.textContent = [selectedPos, selectedStyle, selectedNation, condition, rarity, policy,
+            '目標 ' + document.getElementById('targetPct').value + '%'].filter(Boolean).join(' ・ ');
+        const slots = document.createElement('div');
+        slots.className = 'sim-export-slots';
+        Array.from({length:6}, (_, index) => {
+            const card = selectedSlots[index];
+            const tile = document.createElement('div');
+            tile.className = 'sim-export-card';
+            if (card) {
+                const image = document.createElement('img');
+                image.src = 'img/cards/' + card.name + '_' + card.title + '.png';
+                image.alt = card.name;
+                const name = document.createElement('strong');
+                name.textContent = card.name;
+                const title = document.createElement('span');
+                title.textContent = card.title;
+                const level = document.createElement('span');
+                const key = card.name + '_' + card.title;
+                level.textContent = card.rarity + ' ・ Lv' + (myCards[key]?.level || (card.rarity === 'SSR' ? 50 : 45));
+                tile.append(image,name,title,level);
+            } else {
+                tile.textContent = '空きスロット ' + (index+1);
+            }
+            slots.append(tile);
+        });
+        const results = document.createElement('div');
+        results.className = 'sim-export-results';
+        for (const id of ['totalResults','saResults']) {
+            const clone = document.getElementById(id).cloneNode(true);
+            clone.removeAttribute('id');
+            clone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+            results.append(clone);
+        }
+        const info = document.createElement('div');
+        info.className = 'sim-export-inputs';
+        if (isManualGapMode) {
+            const heading = document.createElement('h3');
+            heading.textContent = '選手情報（現在値 / 最大値）';
+            const values = document.createElement('div');
+            const stats = selectedPos === 'GK' ? [...STATS.filter(stat=>!DEF_STATS.includes(stat)),...GK_STATS] : STATS;
+            stats.forEach(stat=>{
+                const now = document.getElementById('now_'+stat)?.value;
+                const max = document.getElementById('max_'+stat)?.value;
+                if (now === '' && max === '') return;
+                const row = document.createElement('span');
+                row.textContent = stat + ' ' + (now || '—') + ' / ' + (max || '—');
+                values.append(row);
+            });
+            if (values.children.length) info.append(heading,values);
+        }
+        panel.append(title,settings,slots);
+        if (info.children.length) panel.append(info);
+        panel.append(results);
+        document.body.append(panel);
+        await Promise.all([...panel.querySelectorAll('img')].map(image=>image.decode().catch(()=>{})));
+        const canvas = await html2canvas(panel,{backgroundColor:'#11161D',scale:1,useCORS:true,windowWidth:1200});
+        const filename = (currentFormationName || 'formation').replace(/[\\/:*?"<>|]/g,'_');
+        const link = document.createElement('a');
+        link.download = 'traindex_' + filename + '.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    } catch (error) {
+        console.error(error);
+        alert('画像出力に失敗しました。');
+    } finally {
+        panel.remove();
+        button.disabled = false;
+    }
+};
+
 // --- 比較結果の画像出力 ---
 window.exportComparisonImage = () => {
     if (typeof html2canvas === 'undefined') {
@@ -2513,20 +2938,7 @@ window.initNationSelect = () => {
     const select = document.getElementById('simNationSelect');
     if (!select) return;
 
-    const presentNations = new Set();
-    cardsDB.forEach(c => {
-        if (c.bonuses && Array.isArray(c.bonuses)) {
-            c.bonuses.forEach(b => {
-                if (ALL_NATIONS.includes(b.type) || Object.values(NATION_REGIONS).some(arr => arr.includes(b.type))) {
-                    presentNations.add(b.type);
-                }
-            });
-        } else if (c.bonus_type) {
-            if (ALL_NATIONS.includes(c.bonus_type) || Object.values(NATION_REGIONS).some(arr => arr.includes(c.bonus_type))) {
-                presentNations.add(c.bonus_type);
-            }
-        }
-    });
+    const presentNations = new Set(getPresentBonusNations());
 
     select.innerHTML = '<option value="">指定なし</option>';
 
@@ -2624,20 +3036,7 @@ window.openSimNationModal = () => {
     body.appendChild(clearBtn);
 
     // cardsDBにボーナスとして存在する国のみ抽出
-    const presentNations = new Set();
-    cardsDB.forEach(c => {
-        if (c.bonuses && Array.isArray(c.bonuses)) {
-            c.bonuses.forEach(b => {
-                if (ALL_NATIONS.includes(b.type) || Object.values(NATION_REGIONS).some(arr => arr.includes(b.type))) {
-                    presentNations.add(b.type);
-                }
-            });
-        } else if (c.bonus_type) {
-            if (ALL_NATIONS.includes(c.bonus_type) || Object.values(NATION_REGIONS).some(arr => arr.includes(c.bonus_type))) {
-                presentNations.add(c.bonus_type);
-            }
-        }
-    });
+    const presentNations = new Set(getPresentBonusNations());
 
     // 地域ごとに対象国があるエリアのみ表示
     Object.keys(NATION_REGIONS).forEach(region => {
@@ -2656,7 +3055,7 @@ window.openSimNationModal = () => {
                 const isSelected = (selectedNation === nation);
                 btn.className = 'btn btn-sm';
                 btn.style.cssText = isSelected 
-                    ? 'background:var(--accent); border:1px solid var(--accent); color:#fff; padding:6px 4px; font-size:0.75rem; font-weight:bold;'
+                    ? 'background:var(--primary); border:1px solid var(--primary); color:var(--on-primary); padding:6px 4px; font-size:0.75rem; font-weight:bold;'
                     : 'background:#1e293b; border:1px solid #475569; color:#f1f5f9; padding:6px 4px; font-size:0.75rem;';
                 btn.innerText = nation;
                 btn.onclick = () => {
@@ -2686,7 +3085,7 @@ window.openSimNationModal = () => {
             const isSelected = (selectedNation === nation);
             btn.className = 'btn btn-sm';
             btn.style.cssText = isSelected 
-                ? 'background:var(--accent); border:1px solid var(--accent); color:#fff; padding:6px 4px; font-size:0.75rem; font-weight:bold;'
+                ? 'background:var(--primary); border:1px solid var(--primary); color:var(--on-primary); padding:6px 4px; font-size:0.75rem; font-weight:bold;'
                 : 'background:#1e293b; border:1px solid #475569; color:#f1f5f9; padding:6px 4px; font-size:0.75rem;';
             btn.innerText = nation;
             btn.onclick = () => {
@@ -2782,6 +3181,7 @@ window.switchSimTargetTab = (type) => {
     const stGroup = document.getElementById('simSaSkillTypeGroup');
     const cdGroup = document.getElementById('simSaCondGroup');
     if (stGroup) stGroup.style.display = (type === 'skill') ? 'block' : 'none';
+    document.getElementById('simSaInducedGroup').style.display = type === 'skill' ? 'block' : 'none';
     if (cdGroup) cdGroup.style.display = (type === 'ability') ? 'block' : 'none';
 
     updateAutoComplete();
@@ -2805,6 +3205,7 @@ window.closeMobileTargetModal = window.closeSimTargetModal;
 let simSaFilter = {
     rarities: [],
     skillTypes: [],
+    induced: [],
     conditions: [],
     targetStats: []
 };
@@ -2815,17 +3216,18 @@ function checkSaMatchesSimFilter(item, isSkill) {
     if (simSaFilter.rarities.length > 0 && !simSaFilter.rarities.includes(r)) return false;
 
     if (isSkill && simSaFilter.skillTypes.length > 0) {
-        if (!item.skill_type || !simSaFilter.skillTypes.includes(item.skill_type)) return false;
+        if (!skillCategories(item).some(type=>simSaFilter.skillTypes.includes(type))) return false;
     }
 
+    if (isSkill && simSaFilter.induced.length && !normalizeSkillValues(item.additional_effect).some(type=>simSaFilter.induced.includes(type))) return false;
     if (!isSkill && simSaFilter.conditions.length > 0) {
         if (!item.condition || !simSaFilter.conditions.includes(item.condition)) return false;
     }
 
     if (simSaFilter.targetStats.length > 0) {
         let statsInSa = [];
-        if (isSkill && item.params) {
-            statsInSa = item.params.map(p => p.stat);
+        if (isSkill) {
+            statsInSa = [...(item.params||[]),...(item.ally_params||[])].map(p => p.stat);
         } else if (!isSkill && item.targets) {
             statsInSa = item.targets;
         }
@@ -2838,8 +3240,7 @@ function checkSaMatchesSimFilter(item, isSkill) {
 
 function initSimSaFilterContainers() {
     // スキルタイプ
-    const stSet = new Set();
-    skillsDB.forEach(s => { if (s.skill_type) stSet.add(s.skill_type); });
+    const stSet = new Set(ALL_SKILL_TYPES);
     const stContainer = document.getElementById('simSaSkillTypeContainer');
     if (stContainer && stContainer.children.length === 0) {
         Array.from(stSet).forEach((st, idx) => {
@@ -2850,6 +3251,14 @@ function initSimSaFilterContainers() {
             stContainer.appendChild(div);
         });
     }
+
+    const induced = document.getElementById('simSaInducedContainer');
+    if (induced && !induced.children.length) ALL_SKILL_TYPES.forEach((type,index)=>{
+        const div=document.createElement('div');
+        div.className='chk-btn';
+        div.innerHTML=`<input type="checkbox" name="sim_sainduced" value="${type}" id="ssai_${index}" onchange="applySimSaFilter()"><label for="ssai_${index}">${type}</label>`;
+        induced.appendChild(div);
+    });
 
     // 発動条件
     const cdSet = new Set();
@@ -2924,6 +3333,7 @@ window.applySimSaFilter = () => {
     simSaFilter = {
         rarities: getChecks('sim_sar'),
         skillTypes: getChecks('sim_sast'),
+        induced: getChecks('sim_sainduced'),
         conditions: getChecks('sim_sacd'),
         targetStats: getChecks('sim_saparam')
     };
@@ -2933,7 +3343,7 @@ window.applySimSaFilter = () => {
 
 window.resetSimSaFilter = () => {
     document.querySelectorAll('#simSaFilterPanel input[type="checkbox"]').forEach(el => el.checked = false);
-    simSaFilter = { rarities: [], skillTypes: [], conditions: [], targetStats: [] };
+    simSaFilter = { rarities: [], skillTypes: [], induced: [], conditions: [], targetStats: [] };
     updateAutoComplete();
 };
 
@@ -2959,11 +3369,13 @@ window.selectSaBtnChip = (btn) => {
     const group = btn.dataset.group;
     document.querySelectorAll(`.sa-btn-chip[data-group="${group}"]`).forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+    if (group === 'saRarity') document.querySelectorAll('#saParamRows .param-input-group').forEach(suggestSkillValues);
 };
 
 // ボタンチップの複数選択トグル
 window.toggleSaBtnChipMulti = (btn) => {
-    btn.classList.toggle('active');
+    const selected = btn.classList.toggle('active');
+    if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', selected);
 };
 
 // 選択されたボタンの値を取得
@@ -2985,7 +3397,9 @@ function setSaBtnChipVal(group, val) {
 
 function setSaBtnChipMultiVals(group, vals = []) {
     document.querySelectorAll(`.sa-btn-chip[data-group="${group}"]`).forEach(b => {
-        b.classList.toggle('active', vals.includes(b.dataset.val));
+        const selected = vals.includes(b.dataset.val);
+        b.classList.toggle('active', selected);
+        if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', selected);
     });
 }
 
@@ -3039,11 +3453,7 @@ window.setPassTargetMode = (mode) => {
 };
 
 // --- 【新規追加】スキル種類マスターリスト & パラメータ選択ダイアログ制御 ---
-const ALL_SKILL_TYPES = [
-    "シュート", "ダイレクトシュート", "ロングシュート", "直接FK", 
-    "トラップ", "ドリブル", "ショートパス", "ロングパス", "クロス", 
-    "パス", "パスを届けるFK", "タックル", "パスカット", "GKセーブ"
-];
+
 
 // --- 【書き換え対象】renderSkillTypeBtnChips & addCustomSituationCandidate ---
 function renderSkillTypeBtnChips() {

@@ -10,32 +10,18 @@ var substituteSearch = {
     useBonus: false 
 };
 
-// フィルタ条件
-// フィルタ条件
-var dbFilter = { 
-    text: '', 
-    rarity: { SSR: true, SR: true }, 
-    ownedOnly: false,
-    hasSkill: true,     // ★デフォルトONに統一
-    hasAbility: true,   // ★デフォルトONに統一
-    hasSpecial: true,   // ★デフォルトONに統一
-    skillText: '',
-    pos: [], 
-    style: [], 
-    params: [], 
-    paramLogic: 'OR',
-    sortParams: [],
-    useMyLevel: false,
-    // ★スキル・アビリティ詳細フィルタ条件
-    saDetail: {
-        active: false,
-        type: 'all',          // 'all', 'skill', 'ability'
-        rarities: [],
-        skillTypes: [],
-        conditions: [],
-        targetStats: []
-    }
-};
+// 一覧と候補選択で配列やチェック状態を共有しない。
+function createDbFilter() {
+    return {
+        text: '', rarity: { SSR: true, SR: true }, releaseTypes: [], ownedOnly: false, favoriteOnly: false,
+        hasSkill: true, hasAbility: true, hasSpecial: true, saRarities: [], skillText: '', saDetail: emptySaDetail(),
+        pos: [], style: [], nations: [], params: [], paramLogic: 'OR',
+        basicSort: 'name', splitRarity: true, favoriteFirst: false, sortParams: [], useMyLevel: false, sortPos: [], sortStyle: [], sortNations: []
+    };
+}
+var dbFilter = createDbFilter();
+let ownershipDraft = null;
+let saDetailDraft = null;
 
 // 比較トレイ
 var compareTray = []; 
@@ -49,6 +35,7 @@ var selectedKeys = new Set();
 
 // 現在表示中のモーダルアイテム
 var currentModalItem = null;
+let catalogDetailReturn = null;
 var currentViewLevel = 50; 
 var compCardStates = []; 
 
@@ -119,12 +106,14 @@ window.onload = async () => {
             });
         }
 
-        // データ取得
-        // データ取得
+        // カードデータと公開お知らせを並行取得する。
+        const announcementLoad = loadPublicAnnouncements();
         await fetchAllDB();
         
         // 新カードアナウンスのチェック
         if (typeof checkNewCards === 'function') checkNewCards();
+        await announcementLoad;
+        showUnreadAnnouncement();
         
         // --- Firebase Push通知 初期化 ---
         if (typeof firebase !== 'undefined' && typeof FIREBASE_CONFIG !== 'undefined') {
@@ -223,7 +212,34 @@ window.toggleDrawer = () => {
     document.getElementById('drawerOverlay').classList.toggle('open');
 };
 
+function updateMainNavigation() {
+    const mode = simSelectState.active ? 'candidate' : currentView === 'database' ? appMode : currentView;
+    const titles = {view:'図鑑', mycards:'Mycards', sim:'シミュレーター', candidate:'カード選択',
+        backup:'バックアップ', announcements:'お知らせ', 'admin-card':'カード管理', 'admin-skill':'スキル管理', 'admin-info':'お知らせ管理'};
+    document.getElementById('databasePageTitle').textContent = titles[mode] || (appMode === 'mycards' ? 'Mycards' : '図鑑');
+    document.querySelectorAll('#appDrawer [data-nav]').forEach(link =>
+        link.classList.toggle('active', link.dataset.nav === mode));
+}
+
+function selectMainTab(mode) {
+    if (ownershipDraft && !leaveOwnershipDraft()) return;
+    if (isSelectMode) toggleSelectMode();
+    if (simSelectState.active) cancelSimCardSelection();
+    if (mode === 'sim') switchView('sim');
+    else {
+        setAppMode(mode);
+        switchView('database');
+    }
+    window.scrollTo(0, 0);
+}
+
 window.switchView = (viewId) => {
+    if (viewId.startsWith('admin-') && !devAuthenticated) { openDevModal(); return; }
+    if (currentView === 'admin-card' && viewId !== 'admin-card' && cardOrderDraft && devAuthenticated) {
+        if (orderSaving || !confirm('編集中の実装順を取り消しますか？')) return;
+        cancelCardOrderEdit();
+    }
+    if (ownershipDraft && viewId !== 'database' && !leaveOwnershipDraft()) return;
     // コンテンツ切り替え
     document.querySelectorAll('.view-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.drawer-item').forEach(el => el.classList.remove('active'));
@@ -241,19 +257,17 @@ window.switchView = (viewId) => {
     // --- ヘッダーツール・トレイ・モード切替ボタンの表示制御 ---
     const tools = document.querySelector('.header-tools');
     const tray = document.getElementById('compareTray');
-    const modeSwitch = document.querySelector('.mode-switch-container'); // 追加: モード切替ボタン
+    updateMainNavigation();
     
     if (viewId === 'database') {
         // 図鑑モードのみ表示
         if(tools) tools.style.display = 'flex';
-        if(tray) tray.style.display = 'block'; 
-        if(modeSwitch) modeSwitch.style.display = 'flex'; // 追加
+        if(tray) tray.style.display = isSelectMode || ownershipDraft || simSelectState.active ? 'none' : 'block';
         renderDatabase();
     } else {
         // それ以外は非表示
         if(tools) tools.style.display = 'none';
         if(tray) tray.style.display = 'none';
-        if(modeSwitch) modeSwitch.style.display = 'none'; // 追加
     }
     // -------------------------------------------------------
     
@@ -261,44 +275,38 @@ window.switchView = (viewId) => {
     if(viewId === 'sim' && typeof updateCalc === 'function') updateCalc();
     if(viewId === 'admin-card' && typeof renderCardList === 'function') renderCardList();
     if(viewId === 'admin-skill' && typeof renderSAList === 'function') renderSAList();
+    if(viewId === 'admin-credits') renderCreditEditor();
+    if(viewId === 'announcements') {
+        renderPublicAnnouncementList();
+        loadPublicAnnouncements();
+    }
+    if(viewId === 'admin-info') {
+        renderAnnouncementHistory();
+        refreshAnnouncementHistory();
+    }
 };
 
 window.setAppMode = (mode) => {
-    // 一括選択モード中は切り替え禁止
-    if (isSelectMode) return; 
-
-    if (typeof appMode !== 'undefined') appMode = mode;
-    
-    // タブボタンのスタイル切り替え
-    const btnView = document.getElementById('btnModeView');
-    const btnMy = document.getElementById('btnModeMy');
-    if(btnView) btnView.classList.toggle('active', mode === 'view');
-    if(btnMy) btnMy.classList.toggle('active', mode === 'mycards');
-    
-    const btnSelect = document.getElementById('btnSelectMode');
-    const btnFilter = document.getElementById('btnFilterOpen');
-    
-    // 一括選択ボタンはMycardsモードのみ表示
-    if(btnSelect) btnSelect.style.display = (mode === 'mycards') ? 'block' : 'none';
-    // 絞り込み/並び替えボタンは両モードで常に表示（共通化）
-    if(btnFilter) btnFilter.style.display = 'block';
-
-    const btnViewType = document.getElementById('btnViewType');
-    if(btnViewType) btnViewType.style.display = 'block';
-
-    // モード切替時のリセット（resetFilters）は行わず、フィルタ・ソート状態を維持します
-
+    if (isSelectMode || ownershipDraft) return;
+    appMode = mode;
+    updateMainNavigation();
     renderDatabase();
 };
+
+function updateCatalogTools() {
+    const myMode = appMode === 'mycards' && !simSelectState.active;
+    const editing = !!ownershipDraft || isSelectMode;
+    document.getElementById('dbModeTools').hidden = !myMode || editing;
+    const btn = document.getElementById('btnViewType');
+    btn.style.display = myMode ? 'none' : 'inline-flex';
+    btn.innerHTML = viewType === 'grid'
+        ? '<i class="fa-solid fa-list" aria-hidden="true"></i> リスト表示'
+        : '<i class="fa-solid fa-border-all" aria-hidden="true"></i> グリッド表示';
+}
 window.toggleViewType = () => {
-    if (typeof viewType !== 'undefined') {
-        viewType = (viewType === 'grid') ? 'list' : 'grid';
-        const btn = document.getElementById('btnViewType');
-        if(btn) {
-            btn.innerHTML = viewType === 'grid' ? '<i class="fa-solid fa-list"></i>' : '<i class="fa-solid fa-border-all"></i>';
-        }
-        renderDatabase();
-    }
+    if (appMode === 'mycards' && !simSelectState.active) return;
+    viewType = viewType === 'grid' ? 'list' : 'grid';
+    renderDatabase();
 };
 
 // --- Filter & Search Logic ---
@@ -322,92 +330,184 @@ window.clearSearch = () => {
     }
 };
 
+function syncDbSearch() {
+    document.getElementById('globalSearch').value = dbFilter.text;
+    document.getElementById('searchClearBtn').style.display = dbFilter.text ? 'block' : 'none';
+}
+
 window.resetFilters = () => {
-    dbFilter = { 
-        text: '', 
-        rarity: { SSR: true, SR: true }, 
-        ownedOnly: false,
-        hasSkill: true,     // ★デフォルトON
-        hasAbility: true,   // ★デフォルトON
-        hasSpecial: true,   // ★デフォルトON
-        skillText: '',
-        pos: [], 
-        style: [], 
-        params: [], 
-        paramLogic: 'OR',
-        sortParams: [],
-        useMyLevel: false,
-        saDetail: { active: false, type: 'all', rarities: [], skillTypes: [], conditions: [], targetStats: [] }
-    };
-
-    const searchEl = document.getElementById('globalSearch');
-    if (searchEl) {
-        searchEl.value = '';
-        const clrBtn = document.getElementById('searchClearBtn');
-        if(clrBtn) clrBtn.style.display = 'none';
-    }
-
-    document.querySelectorAll('#filterModal input[type="checkbox"]').forEach(el => {
-        el.checked = false;
-    });
-    if(document.getElementById('f_rar_SSR')) document.getElementById('f_rar_SSR').checked = true;
-    if(document.getElementById('f_rar_SR')) document.getElementById('f_rar_SR').checked = true;
-    if(document.getElementById('f_has_skill')) document.getElementById('f_has_skill').checked = true;
-    if(document.getElementById('f_has_ability')) document.getElementById('f_has_ability').checked = true;
-    if(document.getElementById('f_has_special')) document.getElementById('f_has_special').checked = true;
-    
-    const radioOr = document.querySelector('input[name="f_logic"][value="OR"]');
-    if(radioOr) radioOr.checked = true;
-
+    dbFilter = createDbFilter();
+    substituteSearch.active = false;
+    syncDbSearch();
+    if (document.getElementById('filterModal').style.display === 'flex') syncFilterControls();
     renderDatabase();
 };
-// --- js/app.js ---
+
+function simSortContext() {
+    if (!selectedPos || !selectedStyle) return '育成条件でポジションとプレースタイルを設定してください。';
+    const condition = document.querySelector('.cond-btn.active')?.textContent;
+    return [selectedPos, selectedStyle, selectedNation, condition, '登録Lv'].filter(Boolean).join(' / ');
+}
+
+function renderActiveFilters(count) {
+    const sim = simSelectState.active;
+    const f = dbFilter;
+    document.getElementById('dbResultCount').textContent = count + '件';
+    const context = document.getElementById('dbContext');
+    context.textContent = sim ? '所持カード ・ ' + simSortContext()
+        : ownershipDraft ? '所持状況設定中' : isSelectMode ? '一括選択中' : appMode === 'mycards' ? '所持・育成管理' : '';
+    if (sim && (!selectedPos || !selectedStyle)) {
+        const link = document.createElement('button');
+        link.className = 'btn btn-sm';
+        link.textContent = '育成条件へ';
+        link.onclick = () => {
+            cancelSimCardSelection();
+            document.getElementById('inputContentArea').style.display = 'block';
+            expandSelection();
+            window.scrollTo(0, 0);
+        };
+        context.appendChild(link);
+    }
+
+    const chips = document.getElementById('dbFilterChips');
+    chips.replaceChildren();
+    const chip = (label, clear) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tag';
+        btn.textContent = label + ' ×';
+        btn.setAttribute('aria-label', label + ' を解除');
+        btn.onclick = () => {
+            clear();
+            syncDbSearch();
+            renderDatabase();
+        };
+        chips.appendChild(btn);
+    };
+    const choices = (field, label) => f[field].forEach(value => {
+        chip(label(value), () => { f[field] = f[field].filter(v => v !== value); });
+    });
+
+    if (substituteSearch.active && substituteSearch.targetCard) {
+        const s = substituteSearch;
+        const kind = s.criteria === 'params' ? 'パラメータ' : s.criteria === 'skills' ? 'スキル/アビ' : '特殊効果';
+        chip(`代用検索 ${s.targetCard.original.name}（${kind}）`, () => {
+            s.active = false;
+            s.targetCard = null;
+        });
+        if (s.ownedOnly) chip('代用・所持のみ', () => s.ownedOnly = false);
+        if (s.useBonus && s.criteria === 'params') chip('代用・ボーナス込み', () => s.useBonus = false);
+    }
+    if (f.text) chip('検索 ' + f.text, () => f.text = '');
+    for (const rarity of ['SSR', 'SR']) {
+        if (!f.rarity[rarity]) chip(rarity + '除外', () => f.rarity[rarity] = true);
+    }
+    if (f.ownedOnly && !ownershipDraft) chip('所持のみ', () => f.ownedOnly = false);
+    if (f.favoriteOnly) chip('お気に入り', () => f.favoriteOnly = false);
+    choices('releaseTypes', t => RELEASE_LABELS[t]);
+    if (!f.hasSkill) chip('スキル除外', () => f.hasSkill = true);
+    if (!f.hasAbility) chip('アビリティ除外', () => f.hasAbility = true);
+    if (!f.hasSpecial) chip('覚醒Pt除外', () => f.hasSpecial = true);
+    if (f.skillText) chip('スキル ' + f.skillText, () => f.skillText = '');
+    choices('saRarities', r => 'スキル・アビ ' + CARD_SA_LABELS[r]);
+    if (f.saDetail.active) {
+        if (f.saDetail.type !== 'all') chip(f.saDetail.type === 'skill' ? 'スキルのみ' : 'アビリティのみ', () => {
+            f.saDetail = emptySaDetail();
+        });
+        for (const field of ['skillTypes','conditions','induced','targetStats']) for (const value of f.saDetail[field]) {
+            chip(field === 'induced' ? '誘発 '+value : value, () => {
+                f.saDetail[field] = f.saDetail[field].filter(v => v !== value);
+                refreshSaDetailActive(f.saDetail);
+            });
+        }
+    }
+    choices('pos', p => p + 'ボーナス');
+    choices('style', s => s + 'ボーナス');
+    choices('nations', n => n + 'ボーナス');
+    choices('params', p => f.params.length > 1 ? f.paramLogic + ' ' + p : p);
+    if (f.basicSort !== 'name') chip(document.getElementById('s_' + f.basicSort).labels[0].textContent, () => f.basicSort = 'name');
+    choices('sortParams', p => '合計 ' + p);
+    if (f.useMyLevel) chip('登録Lv参照', () => f.useMyLevel = false);
+    choices('sortPos', p => '計算 ' + p);
+    choices('sortStyle', s => '計算 ' + s);
+    choices('sortNations', n => '計算 ' + n);
+
+    document.getElementById('dbEmpty').hidden = count !== 0;
+    document.getElementById('dbEmptyText').textContent = sim && !chips.childElementCount
+        ? 'Mycardsで所持カードを登録してください。' : '条件に合うカードがありません。';
+}
+
+// 絞り込みの条件とは独立して、可能な組み合わせだけを一度ずつ評価する。
+function sortBonusPairs() {
+    if (simSelectState.active) return [[selectedPos, selectedStyle, selectedNation]];
+    const { sortPos, sortStyle } = dbFilter;
+    const pairs = [];
+    for (const pos of sortPos) {
+        const matches = sortStyle.filter(style => POS_MAP[pos].includes(style));
+        if (!matches.length) pairs.push([pos, null]);
+        for (const style of matches) pairs.push([pos, style]);
+    }
+    for (const style of sortStyle) {
+        if (!sortPos.some(pos => POS_MAP[pos].includes(style))) pairs.push([null, style]);
+    }
+    return (pairs.length ? pairs : [[null, null]]).flatMap(pair =>
+        (dbFilter.sortNations.length ? dbFilter.sortNations : [null]).map(nation => [...pair, nation]));
+}
+
+function scoreDatabaseCard(card, owned, registeredLevel, pairs) {
+    const result = { sortScore: 0, sortLabel: '', totalGain: null };
+    const sim = simSelectState.active;
+    const byOverall = sim && dbFilter.basicSort === 'ovr';
+    if (substituteSearch.active || (!dbFilter.sortParams.length && !byOverall)) return result;
+    if (sim && (!selectedPos || !selectedStyle)) return result;
+    if (dbFilter.useMyLevel && !owned) {
+        result.sortLabel = '未所持';
+        return result;
+    }
+
+    const max = card.rarity === 'SSR' ? 50 : 45;
+    const level = sim ? (parseInt(registeredLevel) || max)
+        : dbFilter.useMyLevel ? (parseInt(registeredLevel) || 1) : max;
+    const condition = sim ? parseFloat(document.getElementById('conditionMod').value) : 1;
+    const ignored = sim ? (selectedPos === 'GK' ? DEF_STATS : GK_STATS) : [];
+    // 旧形式は bonuses がないときだけ使う。重複した同じ条件・率の行は試算時に一つにする。
+    let bonuses = card.bonuses?.length ? card.bonuses : [{ type: card.bonus_type, value: card.bonus_value }];
+    if (!sim && bonuses.length > 1) {
+        const unique = bonuses.filter((b, i) => bonuses.findIndex(v => v.type === b.type && v.value === b.value) === i);
+        if (unique.length !== bonuses.length) {
+            bonuses = unique;
+            card = { ...card, bonuses };
+        }
+    }
+    for (const [pos, style, nation] of pairs) {
+        const stats = getCardStatsAtLevel(card, level, pos, style, condition, nation);
+        const score = dbFilter.sortParams.reduce((sum, stat) => sum + (ignored.includes(stat) ? 0 : stats[stat] || 0), 0);
+        if (byOverall) result.totalGain = getSimOverallGain(stats, pos, style);
+        if (!result.sortLabel || score > result.sortScore) {
+            result.sortScore = score;
+            const valid = [pos, ...(POS_BONUS_MAPPING[pos] || []), style, nation].filter(Boolean);
+            const applied = bonuses.filter(b => valid.includes(b.type)).map(b => b.type);
+            result.sortLabel = applied.join('・') || 'ボーナスなし';
+        }
+    }
+    return result;
+}
 
 window.renderDatabase = () => {
     const grid = document.getElementById('dbGrid');
     if(!grid) return;
     
     grid.innerHTML = '';
-    const vType = (typeof viewType !== 'undefined') ? viewType : 'grid';
+    const vType = appMode === 'mycards' && !simSelectState.active ? 'grid' : viewType;
     grid.className = (vType === 'grid') ? 'card-grid-visual' : 'card-grid-list';
     
     const currentMode = (typeof appMode !== 'undefined') ? appMode : 'view';
     document.body.setAttribute('data-app-mode', currentMode);
     document.body.setAttribute('data-select-mode', isSelectMode);
+    document.body.toggleAttribute('data-ownership-mode', !!ownershipDraft);
+    updateCatalogTools();
 
-    // Active Filters Badge
-    const afDiv = document.getElementById('activeFilters');
-    if(afDiv) {
-        afDiv.innerHTML = '';
-        const badges = [];
-
-        // 代用検索バッジ
-        if (substituteSearch.active && substituteSearch.targetCard) {
-            const critName = substituteSearch.criteria === 'params' ? 'パラメータ' : (substituteSearch.criteria === 'skills' ? 'スキル/アビ' : '特殊効果');
-            const targetName = substituteSearch.targetCard.original.name;
-            afDiv.innerHTML += `
-                <span class="tag" style="background:var(--primary); color:#000; cursor:pointer; font-weight:bold;" onclick="clearSubstituteSearch()">
-                    🔍 代用検索: ${targetName} (${critName}) <i class="fa-solid fa-xmark"></i>
-                </span>
-            `;
-        }
-
-        if(currentMode === 'mycards') badges.push("モード: 所持/育成");
-        if(isSelectMode) badges.push("★ 選択モード中");
-        if(dbFilter.ownedOnly) badges.push("所持のみ");
-        if(!dbFilter.hasSkill) badges.push("スキル除外");
-        if(!dbFilter.hasAbility) badges.push("アビリティ除外");
-        if(!dbFilter.hasSpecial) badges.push("覚醒Pt除外");
-        if(dbFilter.saDetail && dbFilter.saDetail.active) badges.push("⚙ S/A詳細設定あり");
-        if(dbFilter.skillText) badges.push(`Skill:"${dbFilter.skillText}"`);
-        if(dbFilter.pos.length) badges.push(`Pos:${dbFilter.pos.join(',')}`);
-        if(dbFilter.style.length) badges.push(`Style:${dbFilter.style.join(',')}`);
-        if(dbFilter.sortParams.length) badges.push(`Sort:${dbFilter.sortParams.join('+')}`);
-        
-        afDiv.innerHTML += badges.map(l => `<span class="tag" style="background:#334155;">${l}</span>`).join('');
-    }
-
-    const getSaName = (item) => (typeof item === 'object' && item !== null) ? item.name : item;
+    const pairs = sortBonusPairs();
 
     const list = cardsDB.map((card, idx) => {
         const key = card.name + "_" + card.title;
@@ -421,25 +521,23 @@ window.renderDatabase = () => {
             if (!card.name.toLowerCase().includes(search) && !card.title.toLowerCase().includes(search)) return null;
         }
         if (!dbFilter.rarity[card.rarity]) return null;
-        if (dbFilter.ownedOnly && !isOwned) return null;
+        if (dbFilter.favoriteOnly && !isFav) return null;
+        if ((simSelectState.active || dbFilter.ownedOnly && !ownershipDraft) && !isOwned) return null;
+        if (dbFilter.releaseTypes.length && !dbFilter.releaseTypes.includes(getReleaseType(card))) return null;
 
-        // ★所持要素の統一チェック判定（フラグがOFFの場合は該当要素を持つカードを除外）
-        const cardHasSkill = (card.abilities || []).some(a => skillsDB.some(s => s.name === getSaName(a)));
-        const cardHasAbility = (card.abilities || []).some(a => abilitiesDB.some(ab => ab.name === getSaName(a)));
-        const cardHasSpecial = !!(card.special_effects && card.special_effects.some(se => se.type === '覚醒Pt'));
-
-        if (!dbFilter.hasSkill && cardHasSkill) return null;
-        if (!dbFilter.hasAbility && cardHasAbility) return null;
-        if (!dbFilter.hasSpecial && cardHasSpecial) return null;
-
-        // ★S/A詳細フィルタ判定
-        if (dbFilter.saDetail && dbFilter.saDetail.active) {
-            if (!checkCardMatchesSaDetail(card, dbFilter.saDetail)) return null;
+        // 旧形式の名前だけの参照も、表示と同じ区分・レアリティで判定する。
+        if (!dbFilter.hasSpecial && card.special_effects?.some(se => se.type === '覚醒Pt')) return null;
+        if (!dbFilter.hasSkill || !dbFilter.hasAbility || dbFilter.saRarities.length || dbFilter.skillText) {
+            const learned = (card.abilities || []).map(ref => resolveCardSA(card, ref));
+            if (!dbFilter.hasSkill && learned.some(a => a.isSkill)) return null;
+            if (!dbFilter.hasAbility && learned.some(a => a.isAbility)) return null;
+            if (dbFilter.saRarities.length && !learned.some(a => dbFilter.saRarities.includes(a.rarity))) return null;
+            if (dbFilter.skillText && !learned.some(a => a.name.toLowerCase().includes(dbFilter.skillText))) return null;
         }
 
-        if (dbFilter.skillText && !(card.abilities || []).some(a => getSaName(a).toLowerCase().includes(dbFilter.skillText))) return null;
+        if (!checkCardMatchesSaDetail(card, dbFilter.saDetail, dbFilter.saRarities)) return null;
 
-        if (dbFilter.pos.length > 0 || dbFilter.style.length > 0) {
+        if (dbFilter.pos.length > 0 || dbFilter.style.length > 0 || dbFilter.nations.length > 0) {
             let isMatch = false;
             const cBonuses = [];
             if(card.bonuses) card.bonuses.forEach(b => cBonuses.push(b.type));
@@ -455,6 +553,7 @@ window.renderDatabase = () => {
             if (!isMatch && dbFilter.style.length > 0) {
                 isMatch = dbFilter.style.some(s => cBonuses.includes(s));
             }
+            if (!isMatch) isMatch = dbFilter.nations.some(nation => cBonuses.includes(nation));
             if (!isMatch) return null;
         }
 
@@ -466,7 +565,6 @@ window.renderDatabase = () => {
             else { if (matchCount === 0) return null; }
         }
 
-        let sortScore = 0;
         let substScore = 0;
 
         if (substituteSearch.active && substituteSearch.targetCard) {
@@ -477,111 +575,139 @@ window.renderDatabase = () => {
             substScore = calculateSubstituteScore(substituteSearch.targetCard, targetObj, substituteSearch.criteria, substituteSearch.useBonus);
             
             if (substScore <= 0) return null;
-        } else if (dbFilter.sortParams.length > 0) {
-            if (dbFilter.useMyLevel && !isOwned) {
-                sortScore = 0;
-            } else {
-                let level = (card.rarity==='SSR'?50:45);
-                if (dbFilter.useMyLevel && isOwned) level = (parseInt(userData.level)||1);
-                
-                const tPos = dbFilter.pos[0] || null;
-                const tStyle = dbFilter.style[0] || null;
-                const stats = getCardStatsAtLevel(card, level, tPos, tStyle, 1.0);
-                dbFilter.sortParams.forEach(p => sortScore += (stats[p] || 0));
-            }
         }
-
-        return { original: card, idx, key, isFav, isOwned, sortScore, substScore, level: (userData.level || 1) };
+        return {
+            original: card, idx, key, isFav, isOwned, substScore, level: (userData.level || 1),
+            ...scoreDatabaseCard(card, isOwned, userData.level, pairs)
+        };
     }).filter(item => item !== null);
-    
-    // Sort Logic
+
     list.sort((a, b) => {
-        if (substituteSearch.active) {
-            return b.substScore - a.substScore;
+        if (dbFilter.favoriteFirst && a.isFav !== b.isFav) return b.isFav - a.isFav;
+        if (dbFilter.splitRarity && a.original.rarity !== b.original.rarity) return a.original.rarity === 'SSR' ? -1 : 1;
+        if (substituteSearch.active) return b.substScore - a.substScore;
+        if (a.sortScore !== b.sortScore) return b.sortScore - a.sortScore;
+        if (dbFilter.basicSort === 'name') {
+            return getCardReading(a.original).localeCompare(getCardReading(b.original), 'ja') || a.idx - b.idx;
         }
-        if (currentMode === 'mycards') {
-            if (a.isOwned !== b.isOwned) return b.isOwned - a.isOwned;
+        if (dbFilter.basicSort === 'order') {
+            return getImplementationOrder(b.original, b.idx) - getImplementationOrder(a.original, a.idx) || a.idx - b.idx;
         }
-        if (dbFilter.sortParams.length > 0) {
-            if (b.sortScore !== a.sortScore) return b.sortScore - a.sortScore;
-        }
-        if (a.isFav !== b.isFav) return b.isFav - a.isFav;
-        if (a.original.rarity !== b.original.rarity) return a.original.rarity === 'SSR' ? -1 : 1;
+        if (dbFilter.basicSort === 'ovr' && a.totalGain !== b.totalGain) return b.totalGain - a.totalGain;
+        if (currentMode === 'mycards' && a.isOwned !== b.isOwned) return b.isOwned - a.isOwned;
         return a.original.name.localeCompare(b.original.name, 'ja');
     });
 
     window.lastRenderedItems = list;
+    renderActiveFilters(list.length);
     
-    // Render
+    // 一覧の順位は現在表示対象の全カードに対し、表示するステータスと同じLvで算出する。
+    if (vType === 'list') {
+        list.forEach(item => {
+            const level = simSelectState.active ? item.level : (item.original.rarity === 'SSR' ? 50 : 45);
+            item.listStats = getCardStatsAtLevel(item.original, level, null, null, 1.0);
+        });
+    }
+    const showFavoriteGroups = dbFilter.favoriteFirst && list.some(item=>item.isFav) && list.some(item=>!item.isFav);
+    const showRarityGroups = dbFilter.splitRarity && list.some(item=>item.original.rarity==='SSR') && list.some(item=>item.original.rarity==='SR');
+    const groupFor = item => [
+        showFavoriteGroups ? (item.isFav ? '♡ お気に入り' : 'その他') : '',
+        showRarityGroups ? item.original.rarity : ''
+    ].filter(Boolean).join(' ・ ');
+    const groupCounts = list.reduce((counts,item)=>{
+        const label = groupFor(item);
+        counts[label]=(counts[label]||0)+1;
+        return counts;
+    },{});
+    let lastGroup = null;
     list.forEach(item => {
         const c = item.original;
+        const group = groupFor(item);
+        if (group && group !== lastGroup) {
+            const heading = document.createElement('div');
+            heading.className = 'db-rarity-heading';
+            heading.textContent = group+' ・ '+groupCounts[group]+'枚';
+            grid.appendChild(heading);
+            lastGroup = group;
+        }
         const imgPath = `img/cards/${c.name}_${c.title}.png`;
         const el = document.createElement('div');
         
         const isSelected = isSelectMode && selectedKeys.has(item.key);
         el.className = `db-card ${item.isFav ? 'fav' : ''} ${item.isOwned ? 'owned' : 'unowned'} ${isSelected ? 'bulk-selected' : ''}`;
         
+        el.tabIndex = 0;
+        el.setAttribute('role', 'button');
+        el.onkeydown = event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                el.click();
+            }
+        };
+
+        const drag = simSelectState.active || isSelectMode || ownershipDraft ? 'draggable="false"' : `draggable="true" data-compare-index="${item.idx}"`;
+        const image = `<img src="${escapeHtml(imgPath)}" class="db-card-img" alt="" ${drag} loading="lazy" onerror="this.onerror=null;this.src='https://placehold.jp/333333/ffffff/300x400.png?text=No+Img'">`;
+        const saved = ownershipDraft?.get(item.key) || {owned:item.isOwned, level:item.level};
+        const owned = !!saved.owned;
+        const stage = renderLimitBreak(c.rarity, owned, saved.level);
+        const badges = `<span class="badge ${c.rarity}">${c.rarity}</span><span class="badge release-badge">${RELEASE_LABELS[getReleaseType(c)]}</span>`;
+        const gridRelease = getReleaseType(c) === 'permanent' ? '' : `<span class="badge release-badge">${RELEASE_LABELS[getReleaseType(c)]}</span>`;
+        const score = renderCardScore(item);
+        const mainStyle = getCardMainStyle(c);
+        const styleIcon = renderCatalogStyleIcon(mainStyle);
+        const catalogGrid = currentMode === 'view' && !simSelectState.active;
         if (vType === 'grid') {
-            let substBadge = substituteSearch.active ? `<span class="badge" style="background:var(--primary);color:#000;">一致:${item.substScore.toFixed(1)}%</span>` : '';
             el.innerHTML = `
-                <div class="fav-icon"><i class="fa-solid fa-heart"></i></div>
-                <img src="${imgPath}" class="db-card-img" loading="lazy" onerror="this.src='https://placehold.jp/333333/ffffff/300x400.png?text=No+Img'">
+                <div class="db-image-wrap">${image}
+                    <div class="fav-icon" aria-label="お気に入り"><i class="fa-solid fa-heart" aria-hidden="true"></i></div>
+                    ${catalogGrid ? '' : `<div class="grid-release">${gridRelease}</div>`}
+                    ${ownershipDraft ? '<div class="ownership-overlay"></div>' : ''}
+                </div>
                 <div class="db-info">
-                    <div class="db-name">${c.name}</div>
-                    <div class="db-badges">
-                        <span class="badge ${c.rarity}">${c.rarity}</span>
-                        ${item.isOwned ? `<span class="badge" style="background:#22c55e;color:#000;">Lv.${item.level}</span>` : ''}
-                        ${item.sortScore > 0 ? `<span style="color:#fbbf24;font-weight:bold;margin-left:2px;">${(item.sortScore/10).toFixed(1)}</span>` : ''}
-                        ${substBadge}
-                    </div>
+                    <div class="db-name" title="${escapeHtml(c.name+c.title)}">${escapeHtml(c.name)}</div>
+                    ${catalogGrid ? `<div class="catalog-grid-meta"><span class="grid-type ${getReleaseType(c)}">${RELEASE_LABELS[getReleaseType(c)]}</span>${styleIcon}<span class="catalog-owned ${owned?'is-owned':''}">${owned?'所持':'未所持'}</span></div>` :
+                        `<div class="grid-ownership">${stage}${owned ? `<span class="card-level">Lv${Number(saved.level)}</span>` : ''}</div>`}
+                    ${score}
                 </div>
             `;
+            if (ownershipDraft) updateOwnershipTile(el, item);
         } else {
-            let displayStats = [];
-            if (substituteSearch.active) {
-                displayStats.push(`一致率: ${item.substScore.toFixed(1)}%`);
-            } else if (dbFilter.sortParams.length > 0) {
-                displayStats.push(`合計:${(item.sortScore/10).toFixed(1)}`);
-            } else {
-                const dLvl = (currentMode === 'mycards' && item.isOwned) ? item.level : (c.rarity==='SSR'?50:45);
-                const stats = getCardStatsAtLevel(c, dLvl, null, null, 1.0);
-                displayStats = Object.entries(stats).sort(([,a], [,b]) => b - a).slice(0, 3).map(([k,v]) => `${k}:${(v/10).toFixed(0)}`);
-            }
-            
-            const skillsHtml = (c.abilities || []).map(ab => {
-                let name, rarity;
-                if (typeof ab === 'object' && ab !== null) {
-                    name = ab.name;
-                    rarity = ab.rarity || 'Gold';
-                } else {
-                    name = ab;
-                    rarity = (c.rarity === 'SSR') ? 'Gold' : 'Silver';
-                }
-                const isSkill = !!skillsDB.find(s => s.name === name);
-                const typeChar = isSkill ? 'S' : 'A';
-                const typeClass = isSkill ? 'type-S' : 'type-A';
-                const borderClass = rarity === 'Rainbow' ? 'bd-rainbow' : (rarity === 'Silver' ? 'bd-silver' : (rarity === 'Bronze' ? 'bd-bronze' : 'bd-gold'));
-
-                return `<div class="skill-tag-chip ${borderClass}"><span class="skill-type-icon ${typeClass}">${typeChar}</span>${name}</div>`;
-            }).join('');
-            
+            const stats = item.listStats;
+            const topStats = Object.entries(stats).sort(([,a],[,b]) => b-a).slice(0,3)
+                .map(([k,v]) => {
+                    const rank = 1 + list.filter(other=>(other.listStats[k]||0)>v).length;
+                    return `<span>${escapeHtml(k)} <b>${(v/10).toFixed(1)}</b> <small class="filtered-rank">${rank}位</small></span>`;
+                }).join('');
+            const learned = (c.abilities || []).map(ref => {
+                const {name, rarity, isSkill} = resolveCardSA(c, ref);
+                return `<span class="catalog-sa"><span class="sa-badge sa-${escapeHtml(rarity.toLowerCase())}">${isSkill ? 'S' : 'A'}・${CARD_SA_LABELS[rarity]}</span>${escapeHtml(name)}</span>`;
+            });
+            const effects = Object.entries(stats._special_effects).map(([k,v]) => `<span class="catalog-effect">${escapeHtml(k)} +${v/10}</span>`).join('');
             el.innerHTML = `
-                <img src="${imgPath}" class="db-card-img" loading="lazy" onerror="this.src='https://placehold.jp/333333/ffffff/300x400.png?text=No+Img'">
-                <div class="db-info" style="overflow:hidden;">
-                    <div style="display:flex; justify-content:space-between; width:100%;">
-                        <div class="db-name" style="font-weight:bold;">${c.name} <span style="font-size:0.7em; color:#999;">${c.title}</span></div>
-                        <div class="db-badges">
-                            <span class="badge ${c.rarity}">${c.rarity}</span>
-                            ${item.isOwned ? `<span class="badge" style="background:#22c55e;color:#000;">Lv.${item.level}</span>` : ''}
-                        </div>
+                <div class="list-card-picture">${image}${item.isFav ? '<div class="list-heart" aria-label="お気に入り">♡</div>' : ''}</div>
+                <div class="db-info">
+                    <div class="list-name-row"><div class="list-name">${escapeHtml(c.name)}</div>
+                        <span class="list-owned-state ${owned?'is-owned':''}">${owned?'所持':'未所持'}</span></div>
+                    <div class="list-title">${escapeHtml(c.title)}</div>
+                    <div class="catalog-line">${badges} ${styleIcon}
+                        ${learned.slice(0,2).join('')}${learned.length>2 ? `<span>+${learned.length-2}件</span>` : ''}
                     </div>
-                    <div class="list-stats" style="margin-bottom:4px;">${displayStats.map(s => `<span style="${substituteSearch.active ? 'color:var(--primary); font-weight:bold;' : ''}">${s}</span>`).join('')}</div>
-                    <div class="skill-tag-container">${skillsHtml || '<span style="font-size:0.7rem; color:#666;">なし</span>'}</div>
+                    <div class="catalog-line catalog-bonuses" aria-label="ボーナス">${renderCardBonuses(c, true, true)}${effects}</div>
+                    <div class="list-stats" aria-label="絞り込み内のステータス順位">${topStats}</div>
+                    ${score}
                 </div>
             `;
         }
-        
-        el.onclick = () => {
+        el.dataset.cardKey = item.key;
+        if (isSelectMode) el.setAttribute('aria-pressed', String(isSelected));
+        if (!ownershipDraft && vType === 'grid') {
+            const currentStage = inventoryStage(c.rarity, saved);
+            const state = catalogGrid ? (owned ? '所持' : '未所持') : currentStage < 0 ? '未所持' : currentStage === 4 ? '完凸' : currentStage + '凸';
+            el.setAttribute('aria-label', [c.name,c.title,c.rarity,RELEASE_LABELS[getReleaseType(c)],state,
+                catalogGrid ? mainStyle : owned ? 'Lv'+saved.level : ''].filter(Boolean).join(' '));
+        }
+        el.onclick = (event) => {
+            if (ownershipDraft) { changeOwnershipTile(el, item, event); return; }
             if (simSelectState.active) {
                 const modalItem = { original: c, key: item.key, isOwned: true, level: item.level };
                 openMyCardDetailModal(modalItem, true);
@@ -598,6 +724,95 @@ window.renderDatabase = () => {
     });
 };
 
+const CARD_SA_LABELS = { Rainbow: '虹', Gold: '金', Silver: '銀', Bronze: '銅' };
+
+// 旧形式はカードのレアリティを優先し、該当しなければ openSaModal と同様に名前で照合。
+function resolveCardSA(card, ref) {
+    const name = ref?.name ?? ref;
+    const rarity = ref?.rarity || (card.rarity === 'SSR' ? 'Gold' : 'Silver');
+    let skill = skillsDB.find(s => s.name === name && s.rarity === rarity);
+    let ability = abilitiesDB.find(a => a.name === name && a.rarity === rarity);
+    if (!skill && !ability) {
+        skill = skillsDB.find(s => s.name === name);
+        ability = abilitiesDB.find(a => a.name === name);
+    }
+    return {name, rarity: ref?.rarity || skill?.rarity || ability?.rarity || rarity, isSkill: !!skill, isAbility: !!ability};
+}
+
+function renderCatalogStyleIcon(style) {
+    const code = STYLE_ICONS[style];
+    return code ? `<img class="catalog-style-icon" src="img/styles/${code}.png" alt="${escapeHtml(style)}" title="${escapeHtml(style)}">` :
+        '<span class="catalog-style-empty" title="プレースタイル未設定">—</span>';
+}
+
+function renderLimitBreak(rarity, owned, level, detail = false) {
+    // 登録Lvで必要となる最小段階。スキルLvの境界とは異なる。
+    const stage = Math.max(0, inventoryStage(rarity, {owned, level}));
+    const label = owned ? ['無凸', '1凸', '2凸', '3凸', detail ? '4凸（完凸）' : '完凸'][stage] : '未所持';
+    const squares = [0, 1, 2, 3].map(i => `<i class="${i < stage ? 'filled' : ''}"></i>`).join('');
+    return `<span class="limit-break"><span class="limit-squares" aria-hidden="true">${squares}</span>
+        <span>${label}</span>${owned && detail ? '<small>Lvから推定</small>' : ''}</span>`;
+}
+
+function renderCardScore(item) {
+    if (substituteSearch.active) return `<div class="card-score">一致率 ${item.substScore.toFixed(1)}%</div>`;
+    const scores = [];
+    if (dbFilter.sortParams.length) scores.push(`合計 ${(item.sortScore/10).toFixed(1)}`);
+    if (item.totalGain != null) scores.push(`総合値 +${item.totalGain}`);
+    if (!scores.length) return '';
+    return `<div class="card-score">${scores.join(' ／ ')}<span>${escapeHtml(item.sortLabel || '')}</span></div>`;
+}
+
+function renderCardBonuses(card, showIcons = false, compact = false) {
+    const bonuses = card.bonuses?.length ? card.bonuses :
+        (card.bonus_type ? [{type: card.bonus_type, value: card.bonus_value}] : []);
+    return bonuses.map(({type, value}) => {
+        const icon = showIcons && STYLE_ICONS[type];
+        return `<span class="card-bonus">${icon ? `<img alt="${compact ? escapeHtml(type) : ''}" title="${escapeHtml(type)}" src="img/styles/${icon}.png" onerror="this.remove()">` : ''}
+            ${compact && icon ? '' : escapeHtml(type)} <strong>+${Number(value || 0)}%</strong></span>`;
+    }).join(' ') || 'なし';
+}
+
+function renderCardSkills(card, level) {
+    const skillLv = getSkillLevelFromCardLevel(card.rarity, level);
+    return (card.abilities || []).map(ref => {
+        const {name, rarity, isSkill} = resolveCardSA(card, ref);
+        return `<button class="modal-skill-row" data-name="${escapeHtml(name)}" data-rarity="${escapeHtml(rarity)}"
+                onclick="openSaModal(this.dataset.name, this.dataset.rarity, ${skillLv})">
+            <span class="sa-badge sa-${escapeHtml(rarity.toLowerCase())}">${isSkill ? 'S' : 'A'}・${CARD_SA_LABELS[rarity]}</span>
+            <span>${escapeHtml(name)}</span>
+            <span class="modal-skill-lv">Lv.${skillLv}</span>
+        </button>`;
+    }).join('');
+}
+
+function renderDetailCardInfo(c, level) {
+    return `
+        <div class="detail-card-info">
+            <div class="card-img-container">
+                <img src="img/cards/${escapeHtml(c.name)}_${escapeHtml(c.title)}.png" alt="" onerror="this.onerror=null;this.src='https://placehold.jp/100x133.png?text=NoImg'">
+            </div>
+            <div>
+                <strong>${escapeHtml(c.name)}</strong> <span class="badge release-badge">${RELEASE_LABELS[getReleaseType(c)]}</span>
+                <div class="detail-card-title">${escapeHtml(c.title)}</div>
+                <div id="cdmSkills">${renderCardSkills(c, level)}</div>
+                <div class="detail-bonuses">ボーナス ${renderCardBonuses(c, true)}</div>
+            </div>
+        </div>`;
+}
+
+function renderDetailFooter(myMode) {
+    const footer = document.querySelector('#cardDetailModal .modal-footer');
+    footer.innerHTML = `
+        <button class="btn btn-icon" id="btnFav" aria-label="お気に入り" onclick="${myMode ? 'toggleMyCardFavFromModal(this)' : 'toggleDetailFav()'}"></button>
+        <button class="btn btn-icon" onclick="openSubstituteModal()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> 代用検索</button>
+        <button class="btn btn-icon" onclick="addToTrayFromDetail()"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> 比較に追加</button>
+        ${myMode ? '' : '<button class="btn btn-icon" id="btnOwned" onclick="editOwnershipFromCatalog()"></button>'}
+    `;
+    updateDetailButtons();
+}
+
+
 // --- MyCards Modal ---
 window.openMyCardDetailModal = (item, fromSim = false) => {
     currentModalItem = item;
@@ -609,38 +824,29 @@ window.openMyCardDetailModal = (item, fromSim = false) => {
     modal.classList.add('mycards-mode');
     
     document.getElementById('cdmTitle').innerText = `[${c.rarity}] ${c.name}`;
-    renderMyCardModalBody(userData);
+    renderMyCardModalBody(userData, fromSim);
     // --- 4. シミュレータからの呼び出し時のフッター制御 ---
     const footer = modal.querySelector('.modal-footer');
     if (fromSim) {
         footer.innerHTML = `
             <button class="btn btn-accent" style="width:100%; font-size:1.1rem; padding:12px;" onclick="setSimSlotFromModal()">
-                <i class="fa-solid fa-check"></i> このカードをセット
+                <i class="fa-solid fa-check" aria-hidden="true"></i> このカードをセット
             </button>
         `;
     } 
     // ---------------------------------------------------
     
+    document.getElementById('cdmBody').scrollTop = 0;
     modal.style.display = 'flex';
+    modal.querySelector('.btn-close').focus({preventScroll: true});
 };
 
-window.renderMyCardModalBody = (userData) => {
+window.renderMyCardModalBody = (userData, fromSim = false) => {
     if (!currentModalItem) return;
     const c = currentModalItem.original;
-    const rarity = c.rarity; // 'SSR' or 'SR'
-    
-    // カード情報から「スキルのレアリティ」を推測 (現状カードデータにはないため、カードのレアリティに合わせる運用とする)
-    // ※Admin運用で「カードレアリティ=スキルレアリティ」とする前提。
-    // 金=SSR, 銀=SR とする。
-    const saRarity = (rarity === 'SSR') ? 'Gold' : 'Silver'; 
-
-    const imgPath = `img/cards/${c.name}_${c.title}.png`;
-    const currentLevel = userData.owned ? parseInt(userData.level) : 1;
+    const currentLevel = parseInt(userData.level) || 1;
     const maxLevel = c.rarity === 'SSR' ? 50 : 45;
     const stats = getCardStatsAtLevel(c, currentLevel, null, null, 1.0);
-
-    // スキルLv計算
-    const skillLv = getSkillLevelFromCardLevel(rarity, currentLevel);
 
     const levels = (c.rarity === 'SSR') ? [30, 35, 40, 45, 50] : [25, 30, 35, 40, 45];
     const labels = ["無凸", "1凸", "2凸", "3凸", "完凸"];
@@ -652,53 +858,26 @@ window.renderMyCardModalBody = (userData) => {
     });
     presetBtns += '</div>';
 
-    // スキルリスト生成 (新旧データ構造両対応)
-    let skillListHtml = '';
-    if (c.abilities && c.abilities.length > 0) {
-        c.abilities.forEach(ab => {
-            // abが文字列なら旧データ、オブジェクトなら新データ
-            const isObj = (typeof ab === 'object' && ab !== null);
-            const saName = isObj ? ab.name : ab;
-            const saRarity = isObj ? ab.rarity : (rarity === 'SSR' ? 'Gold' : 'Silver'); // 旧データはカードに合わせる
-
-            const isS = !!skillsDB.find(s => s.name === saName); // バッジ表示用の簡易判定
-            const typeBadge = `<span class="sa-badge sa-${saRarity.toLowerCase()}">${isS ? 'S' : 'A'}</span>`;
-            
-            skillListHtml += `
-            <div class="modal-skill-row" onclick="openSaModal('${saName}', '${saRarity}', ${skillLv})">
-                ${typeBadge}
-                <span style="font-weight:bold; flex:1;">${saName}</span>
-                <span class="modal-skill-lv">Lv.${skillLv}</span>
-            </div>`;
-        });
-    }
-
-    const favIconClass = userData.favorite ? "fa-solid" : "fa-regular";
-
     const body = document.getElementById('cdmBody');
     body.innerHTML = `
-        <div style="display:flex; gap:15px; margin-bottom:10px;">
-            <div class="card-img-container">
-                <img src="${imgPath}" style="width:100%; height:100%; object-fit:cover; border-radius:6px; border:1px solid #444;" onerror="this.src='https://placehold.jp/100x133.png?text=NoImg'">
-                <div class="card-fav-overlay" onclick="toggleMyCardFavFromModal(this)"><i class="${favIconClass} fa-heart"></i></div>
-            </div>
-            <div style="flex:1;">
-                <div style="font-weight:bold; font-size:1.1rem; line-height:1.3;">${c.name}</div>
-                <div style="font-size:0.8rem; color:#ccc; margin-bottom:5px;">${c.title}</div>
-                <div style="margin-top:5px;">${skillListHtml}</div>
-            </div>
-        </div>
-        <div id="levelControlArea" class="level-slider-container" style="${!userData.owned ? 'opacity:0.5; pointer-events:none;' : ''}">
+        ${renderDetailCardInfo(c, currentLevel)}
+        <div id="levelControlArea" class="level-slider-container">
             <div class="level-control-row">
-                <label style="font-size:0.8rem; color:#ccc;">レベル設定</label>
-                <span class="level-display">Lv.<span id="mcLevelVal">${currentLevel}</span></span>
+                <label for="mcLevelSlider">レベル設定</label>
+                ${fromSim ? '' : `<button id="btnToggleOwnFooter" class="btn btn-sm btn-primary" aria-pressed="${!!userData.owned}" onclick="toggleMyCardOwnedFromModal()">
+                    <i class="fa-solid ${userData.owned ? 'fa-check' : 'fa-plus'}"></i>
+                    <span id="btnToggleOwnText">${userData.owned ? '所持' : '未所持'}</span>
+                </button>`}
             </div>
-            <input type="range" id="mcLevelSlider" class="level-slider" min="1" max="${maxLevel}" value="${currentLevel}" oninput="updateMyCardLevel(this.value, true)" onchange="saveInv()">
-            <div style="margin-top:5px;">${presetBtns}</div>
+            <fieldset ${userData.owned ? '' : 'disabled'}>
+                ${presetBtns}
+                <div class="level-range-heading"><span class="level-display">Lv.<span id="mcLevelVal">${currentLevel}</span></span></div>
+                <input type="range" id="mcLevelSlider" class="level-slider" aria-label="カードレベル" min="1" max="${maxLevel}" value="${currentLevel}" oninput="updateMyCardLevel(this.value, true)" onchange="saveInv(); renderDatabase()">
+            </fieldset>
         </div>
         <div style="background:#0f172a; padding:10px; border-radius:6px; border:1px solid #333;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #334155; padding-bottom:5px; margin-bottom:5px;">
-                <div style="display:flex; align-items:center; gap:5px;">
+            <div class="detail-rank-header">
+                <div class="detail-rank-controls">
                     <button class="btn btn-sm" style="width:auto; background:#1e293b; color:#ccc; border:1px solid #444; padding:4px 8px;" id="rankGroupBtn" onclick="toggleRankGroup()">[ 全カード ]</button>
                     <span id="rankTotalCount" style="font-size:0.7rem; color:#94a3b8;"></span>
                 </div>
@@ -715,20 +894,8 @@ window.renderMyCardModalBody = (userData) => {
     Object.keys(stats).forEach(k => { if([...STATS, ...GK_STATS].includes(k)) totalStat += stats[k]; });
     document.getElementById('mcTotalStat').innerText = `総合計: ${Math.round(totalStat / 10)}`;
     
-    // フッター更新 (既存コードと同じなので省略)
-    const footer = document.querySelector('#cardDetailModal .modal-footer');
-    // ... (footer生成コードは既存維持)
-    const btnClass = userData.owned ? 'btn-accent' : 'btn-primary';
-    const btnIcon = userData.owned ? '<i class="fa-solid fa-check"></i>' : '<i class="fa-solid fa-plus"></i>';
-    const btnText = userData.owned ? '所持しています' : '所持に変更';
-
-    footer.innerHTML = `
-        <button class="btn btn-icon" onclick="openSubstituteModal()" style="white-space: nowrap;"><i class="fa-solid fa-magnifying-glass"></i> 代用検索</button>
-        <button class="btn btn-icon" onclick="addToTrayFromDetail()" style="white-space: nowrap;"><i class="fa-solid fa-scale-balanced"></i> 比較</button>
-        <button id="btnToggleOwnFooter" class="btn ${btnClass}" onclick="toggleMyCardOwnedFromModal()" style="flex: 2; padding: 10px 5px;">
-            ${btnIcon} <span id="btnToggleOwnText">${btnText}</span>
-        </button>
-    `;
+    if (!fromSim && !catalogDetailReturn) renderDetailFooter(true);
+    if (!fromSim && catalogDetailReturn) document.querySelector('#cardDetailModal .modal-footer').innerHTML = '<button class="btn btn-primary" onclick="closeCardDetailModal()">図鑑詳細へ戻る</button>';
     refreshDetailStatsDisplay(); // 初回描画時に分母をセット
 };
 
@@ -738,14 +905,17 @@ window.updateMyCardLevel = (newLevel, isSliderInput = false) => {
     const key = currentModalItem.key;
     const c = currentModalItem.original;
     
-    if (!myCards[key]) myCards[key] = { owned: true, favorite: false };
+    if (!myCards[key]?.owned) return;
     myCards[key].level = level;
-    if (!myCards[key].owned) myCards[key].owned = true;
-
-    if (!isSliderInput) saveInv();
+    currentModalItem.level = level;
+    if (!isSliderInput) {
+        saveInv();
+        renderDatabase();
+    }
 
     // DOM更新
     document.getElementById('mcLevelVal').innerText = level;
+    document.getElementById('cdmSkills').innerHTML = renderCardSkills(c, level);
     const slider = document.getElementById('mcLevelSlider');
     if(slider && !isSliderInput) slider.value = level;
 
@@ -765,6 +935,7 @@ window.updateMyCardLevel = (newLevel, isSliderInput = false) => {
         const btnLvl = parseInt(btn.dataset.lvl);
         if(btnLvl === level) btn.classList.add('active'); else btn.classList.remove('active');
     });
+    refreshDetailStatsDisplay();
 };
 
 window.toggleMyCardOwnedFromModal = () => {
@@ -776,22 +947,10 @@ window.toggleMyCardOwnedFromModal = () => {
     myCards[key].owned = isNowOwned;
     saveInv();
 
-    const lvlArea = document.getElementById('levelControlArea');
-    if(lvlArea) {
-        lvlArea.style.opacity = isNowOwned ? '1' : '0.5';
-        lvlArea.style.pointerEvents = isNowOwned ? 'auto' : 'none';
-    }
-
-    const btn = document.getElementById('btnToggleOwnFooter');
-    if(btn) {
-        if(isNowOwned) {
-            btn.className = "btn btn-accent";
-            btn.innerHTML = '<i class="fa-solid fa-check"></i> <span id="btnToggleOwnText">所持</span>';
-        } else {
-            btn.className = "btn btn-primary";
-            btn.innerHTML = '<i class="fa-solid fa-plus"></i> <span id="btnToggleOwnText">未所持</span>';
-        }
-    }
+    currentModalItem.isOwned = isNowOwned;
+    currentModalItem.level = myCards[key].level;
+    renderMyCardModalBody(myCards[key]);
+    document.getElementById('btnToggleOwnFooter').focus({preventScroll: true});
     renderDatabase();
 };
 
@@ -801,8 +960,8 @@ window.toggleMyCardFavFromModal = (element) => {
     if (!myCards[key]) myCards[key] = { level: 1, owned: false };
     myCards[key].favorite = !myCards[key].favorite;
     saveInv();
-    const icon = element.querySelector('i');
-    icon.className = myCards[key].favorite ? "fa-solid fa-heart" : "fa-regular fa-heart";
+    currentModalItem.isFav = myCards[key].favorite;
+    updateDetailButtons();
 };
 
 // --- View Modal (Old) & Common ---
@@ -818,25 +977,16 @@ window.openViewDetailModal = (item) => {
     
     renderViewModalBody();
     
-    // Viewモード用フッター
-    modal.querySelector('.modal-footer').innerHTML = `
-        <button class="btn btn-icon" id="btnFav" onclick="toggleDetailFav()" style="white-space: nowrap;"><i class="fa-regular fa-heart"></i> お気に入り</button>
-        <button class="btn btn-icon" onclick="openSubstituteModal()" style="white-space: nowrap;"><i class="fa-solid fa-magnifying-glass"></i> 代用検索</button>
-        <button class="btn btn-icon" onclick="addToTrayFromDetail()" style="white-space: nowrap;"><i class="fa-solid fa-scale-balanced"></i> 比較</button>
-        <button class="btn btn-primary" id="btnOwned" onclick="toggleDetailOwned()" style="flex:2; padding: 10px 5px;">所持にする</button>
-    `;
-    updateDetailButtons();
+    renderDetailFooter(false);
+    document.getElementById('cdmBody').scrollTop = 0;
     modal.style.display = 'flex';
+    modal.querySelector('.btn-close').focus({preventScroll: true});
 };
 
 window.renderViewModalBody = () => {
     if (!currentModalItem) return;
     const c = currentModalItem.original;
-    const rarity = c.rarity;
-    const saRarity = (rarity === 'SSR') ? 'Gold' : 'Silver'; 
-    const imgPath = `img/cards/${c.name}_${c.title}.png`;
     const stats = getCardStatsAtLevel(c, currentViewLevel, null, null, 1.0);
-    const skillLv = getSkillLevelFromCardLevel(rarity, currentViewLevel);
 
     const levels = (c.rarity === 'SSR') ? [30, 35, 40, 45, 50] : [25, 30, 35, 40, 45];
     const labels = ["無凸", "1凸", "2凸", "3凸", "完凸"];
@@ -848,42 +998,12 @@ window.renderViewModalBody = () => {
     });
     btnHtml += '</div>';
 
-    // スキルリスト生成 (新旧データ構造両対応)
-    let skillListHtml = '';
-    if (c.abilities && c.abilities.length > 0) {
-        c.abilities.forEach(ab => {
-            const isObj = (typeof ab === 'object' && ab !== null);
-            const saName = isObj ? ab.name : ab;
-            const saRarity = isObj ? ab.rarity : (rarity === 'SSR' ? 'Gold' : 'Silver');
-
-            const isS = !!skillsDB.find(s => s.name === saName);
-            const typeBadge = `<span class="sa-badge sa-${saRarity.toLowerCase()}">${isS ? 'S' : 'A'}</span>`;
-            
-            skillListHtml += `
-            <div class="modal-skill-row" onclick="openSaModal('${saName}', '${saRarity}', ${skillLv})">
-                ${typeBadge}
-                <span style="font-weight:bold; flex:1;">${saName}</span>
-                <span class="modal-skill-lv">Lv.${skillLv}</span>
-            </div>`;
-        });
-    }
-
     document.getElementById('cdmBody').innerHTML = `
-        <div style="display:flex; gap:15px; margin-bottom:10px;">
-            <img src="${imgPath}" style="width:100px; height:133px; object-fit:cover; border-radius:6px; border:1px solid #444;" onerror="this.src='https://placehold.jp/100x133.png?text=NoImg'">
-            <div style="flex:1;">
-                <div style="font-weight:bold; font-size:1.1rem; line-height:1.3;">${c.name}</div>
-                <div style="font-size:0.8rem; color:#ccc; margin-bottom:5px;">${c.title}</div>
-                <div style="margin-top:5px;">${skillListHtml}</div>
-                <div style="margin-top:8px; font-size:0.75rem; color:#94a3b8;">
-                    ボーナス: ${c.bonuses ? c.bonuses.map(b=>`${b.type}+${b.value}%`).join(', ') : (c.bonus_type ? `${c.bonus_type}+${c.bonus_value}%` : 'なし')}
-                </div>
-            </div>
-        </div>
+        ${renderDetailCardInfo(c, currentViewLevel)}
         ${btnHtml}
         <div style="background:#0f172a; padding:10px; border-radius:6px; border:1px solid #333;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #334155; padding-bottom:5px; margin-bottom:5px;">
-                <div style="display:flex; align-items:center; gap:5px;">
+            <div class="detail-rank-header">
+                <div class="detail-rank-controls">
                     <button class="btn btn-sm" style="width:auto; background:#1e293b; color:#ccc; border:1px solid #444; padding:4px 8px;" id="rankGroupBtn" onclick="toggleRankGroup()">[ 全カード ]</button>
                     <span id="rankTotalCount" style="font-size:0.7rem; color:#94a3b8;"></span>
                 </div>
@@ -891,7 +1011,7 @@ window.renderViewModalBody = () => {
             </div>
             <div style="font-size:0.8rem; font-weight:bold; color:var(--primary); margin-bottom:5px; text-align:right;">総合計: <span id="viewTotalStat"></span></div>
             <div class="stat-grid">${renderStatGridHTML(c.stats, stats, currentModalItem.key, c)}</div>
-            ${renderSpecialEffectsHTML(stats._special_effects)}
+            <div id="viewSpecialEffects">${renderSpecialEffectsHTML(stats._special_effects)}</div>
         </div>
     `;
     
@@ -908,7 +1028,22 @@ window.updateViewLevel = (lvl) => {
     renderViewModalBody();
 };
 
+window.editOwnershipFromCatalog = () => {
+    if (!currentModalItem || catalogDetailReturn) return;
+    catalogDetailReturn = {item:currentModalItem,level:currentViewLevel,scroll:document.getElementById('cdmBody').scrollTop};
+    openMyCardDetailModal(currentModalItem);
+};
+
 window.closeCardDetailModal = () => {
+    if (catalogDetailReturn) {
+        const saved = catalogDetailReturn;
+        catalogDetailReturn = null;
+        openViewDetailModal(saved.item);
+        currentViewLevel = saved.level;
+        renderViewModalBody();
+        document.getElementById('cdmBody').scrollTop = saved.scroll;
+        return;
+    }
     const modal = document.getElementById('cardDetailModal');
     if(modal) {
         modal.style.display = 'none';
@@ -923,22 +1058,25 @@ window.closeCardDetailModal = () => {
 
 function updateDetailButtons() {
     if (!currentModalItem) return;
+    const saved = myCards[currentModalItem.key] || {};
     const btnFav = document.getElementById('btnFav');
     if(btnFav) {
-        if (currentModalItem.isFav) { btnFav.innerHTML = '<i class="fa-solid fa-heart"></i> 登録中'; btnFav.classList.add('active'); } 
-        else { btnFav.innerHTML = '<i class="fa-regular fa-heart"></i> お気に入り'; btnFav.classList.remove('active'); }
+        btnFav.setAttribute('aria-pressed', !!saved.favorite);
+        btnFav.classList.toggle('active', !!saved.favorite);
+        btnFav.innerHTML = saved.favorite ? '<i class="fa-solid fa-heart"></i> 登録中' : '<i class="fa-regular fa-heart"></i> お気に入り';
     }
     const btnOwned = document.getElementById('btnOwned');
     if(btnOwned) {
-        if (currentModalItem.isOwned) { btnOwned.innerHTML = '所持'; btnOwned.style.background = '#22c55e'; btnOwned.style.color = '#000'; } 
-        else { btnOwned.innerHTML = '未所持'; btnOwned.style.background = '#334155'; btnOwned.style.color = '#fff'; }
+        const stage = inventoryStage(currentModalItem.original.rarity, saved);
+        const label = stage < 0 ? '未所持' : stage === 4 ? '完凸' : stage === 0 ? '無凸' : stage + '凸';
+        btnOwned.innerHTML = `<span>所持状況：${label}</span><small>タップで編集</small>`;
     }
 }
 
 window.toggleDetailFav = () => {
     if(!currentModalItem) return;
     const key = currentModalItem.key;
-    if(!myCards[key]) myCards[key] = { owned: false, level: 50 };
+    if(!myCards[key]) myCards[key] = { owned: false, level: currentModalItem.original.rarity === 'SSR' ? 50 : 45 };
     myCards[key].favorite = !myCards[key].favorite;
     currentModalItem.isFav = myCards[key].favorite;
     saveInv(); updateDetailButtons();
@@ -957,26 +1095,27 @@ window.addToTrayFromDetail = () => {
     if(!currentModalItem) return;
     addToTray(currentModalItem.original);
     closeCardDetailModal();
-    document.getElementById('compareTray').classList.add('open');
+    document.getElementById('trayToggle').focus({preventScroll: true});
 };
 
 // --- Helper Functions ---
 function renderStatGridHTML(baseStats, currentStats, cardKey, cardOriginal) {
     let impStats = [];
     if (cardOriginal) {
-        const pStyle = cardOriginal.play_style || (cardOriginal.bonuses && cardOriginal.bonuses.length > 0 ? cardOriginal.bonuses[0].type : cardOriginal.bonus_type);
+        const pStyle = getCardMainStyle(cardOriginal);
         const styleIcon = STYLE_ICONS[pStyle];
         if (styleIcon && OVR_WEIGHTS[styleIcon]) {
             impStats = Object.keys(OVR_WEIGHTS[styleIcon]).filter(s => OVR_WEIGHTS[styleIcon][s] >= 20);
         }
     }
 
+    const rankContext = cardKey && cardOriginal ? buildDetailRankContext(cardOriginal,currentRankGroup,currentRankUseBonus) : null;
     return Object.entries(baseStats || {}).map(([k,v]) => {
         const val = currentStats[k] ? (currentStats[k] / 10).toFixed(1) : '-';
         
         let rankStr = '';
         if (cardKey) {
-            const rankData = getStatRank(cardKey, k, currentRankGroup, currentRankUseBonus);
+            const rankData = getStatRank(cardKey, k, currentRankGroup, currentRankUseBonus, rankContext);
             if (rankData) {
                 // 分母は外の変数にセットし、ここは「順位」のみ表示
                 window.currentRankTotal = rankData.total;
@@ -988,7 +1127,7 @@ function renderStatGridHTML(baseStats, currentStats, cardKey, cardOriginal) {
 
         const isImp = impStats.includes(k);
         const impMark = isImp ? `<span style="color:#fbbf24; margin-right:2px;">★</span>` : '';
-        const bgStyle = isImp ? 'background: rgba(0, 242, 255, 0.05);' : '';
+        const bgStyle = isImp ? 'background: rgba(145, 186, 250, 0.07);' : '';
 
         return `<div class="modal-stat-row" style="${bgStyle}">
             <div><span style="color:#aaa;">${impMark}${k}</span></div>
@@ -1204,7 +1343,7 @@ window.updateComparisonTable = () => {
             if (isAllZero) return;
 
             const isImp = impStats.includes(statName);
-            const rowBg = isImp ? 'background: rgba(0, 242, 255, 0.05);' : '';
+            const rowBg = isImp ? 'background: rgba(145, 186, 250, 0.07);' : '';
             const impMark = isImp ? `<span style="color:#fbbf24; margin-right:2px;">★</span>` : '';
 
             let row = `<tr style="${rowBg}">`;
@@ -1264,28 +1403,113 @@ const borderCol = rarity === 'Rainbow' ? '#ec4899' : (rarity === 'Silver' ? '#cb
 window.updateCompCardLevel = (idx, lvl) => { compCardStates[idx].level = lvl; updateComparisonTable(); };
 
 // --- Tray & Misc ---
-window.toggleTray = () => document.getElementById('compareTray').classList.toggle('open');
+const trayPanel = document.getElementById('compareTray');
+
+window.toggleTray = (open = !trayPanel.classList.contains('open')) => {
+    trayPanel.classList.toggle('open', open);
+    document.getElementById('trayContent').hidden = !open;
+    document.getElementById('trayToggle').setAttribute('aria-expanded', String(open));
+    document.getElementById('trayCount').textContent =
+        `リストを${open ? '閉じる' : '開く'}（${compareTray.length}件）`;
+};
+
 window.addToTray = (card) => {
-    const key = card.name + "_" + card.title;
-    if(compareTray.find(c => (c.name + "_" + c.title) === key)) return;
+    toggleTray(false);
+    if(compareTray.some(c => c.name === card.name && c.title === card.title)) return;
     if(compareTray.length >= 5) return alert("比較リストは最大5枚までです");
     compareTray.push(card);
     updateTrayUI();
 };
+
+function removeTrayCard(idx) {
+    compareTray.splice(idx, 1);
+    updateTrayUI();
+    const buttons = trayPanel.querySelectorAll('.tray-remove');
+    (buttons[Math.min(idx, buttons.length - 1)] || document.getElementById('trayToggle')).focus();
+}
+
 window.updateTrayUI = () => {
     const list = document.getElementById('trayList');
-    document.getElementById('trayCount').innerText = `比較リスト (${compareTray.length})`;
+    const empty = !compareTray.length;
+    document.getElementById('trayCompare').disabled = empty;
+    document.getElementById('trayReset').disabled = empty;
+    toggleTray(trayPanel.classList.contains('open'));
     list.innerHTML = '';
-    if(compareTray.length === 0) { list.innerHTML = '<div class="tray-placeholder">カードをドロップ</div>'; return; }
+    if (empty) {
+        list.innerHTML = '<div class="tray-placeholder">画像をドロップ、または詳細から追加</div>';
+        return;
+    }
     compareTray.forEach((c, idx) => {
         const div = document.createElement('div');
         div.className = 'tray-item';
-        div.innerHTML = `<img src="img/cards/${c.name}_${c.title}.png" onerror="this.src='https://placehold.jp/40x40.png'">`;
-        div.onclick = () => { if(confirm('リストから削除しますか？')) { compareTray.splice(idx, 1); updateTrayUI(); } };
+        const key = c.name + '_' + c.title;
+        const label = escapeHtml(c.name + c.title);
+        div.innerHTML = `
+            <button class="tray-detail" draggable="true" data-tray-index="${idx}" title="${label}" aria-label="${label}の詳細">
+                <img draggable="false" src="img/cards/${escapeHtml(key)}.png" alt="">
+                <span>${escapeHtml(c.name)}</span>
+            </button>
+            <button class="tray-remove" aria-label="${label}を比較から外す">×</button>`;
+        div.querySelector('.tray-detail').onclick = () => {
+            const saved = myCards[key] || {};
+            openCardDetailModal({ original: c, key, idx: cardsDB.indexOf(c),
+                isOwned: !!saved.owned, level: saved.level || 1, isFav: !!saved.favorite });
+        };
+        div.querySelector('.tray-remove').onclick = () => removeTrayCard(idx);
         list.appendChild(div);
     });
 };
-window.clearTray = () => { compareTray = []; updateTrayUI(); };
+window.clearTray = () => {
+    compareTray = [];
+    updateTrayUI();
+    document.getElementById('trayToggle').focus();
+};
+
+// 自画面で開始したドラッグのみ扱う。削除はリスト外の drop で確定し、dragend では確定しない。
+let trayDrag = null;
+const trayHint = document.getElementById('trayHint');
+const defaultTrayHint = trayHint.textContent;
+document.addEventListener('dragstart', event => {
+    if (currentView !== 'database' || isSelectMode || ownershipDraft || simSelectState.active) return;
+    const image = event.target.closest('#dbGrid [data-compare-index]');
+    const thumb = event.target.closest('#trayList [data-tray-index]');
+    if (!image && !thumb) return;
+    const adding = !!image;
+    const index = Number(adding ? image.dataset.compareIndex : thumb.dataset.trayIndex);
+    trayDrag = { adding, index, wasOpen: trayPanel.classList.contains('open') };
+    event.dataTransfer.clearData();
+    event.dataTransfer.setData('application/x-traindex-card', String(index));
+    event.dataTransfer.effectAllowed = adding ? 'copy' : 'move';
+    trayHint.textContent = adding ? 'ここにドロップして追加' : '枠の外にドロップして解除';
+    trayPanel.classList.add(adding ? 'adding' : 'removing');
+    toggleTray(true);
+});
+
+document.addEventListener('dragover', event => {
+    if (!trayDrag) return;
+    event.preventDefault();
+    const valid = trayPanel.contains(event.target) === trayDrag.adding;
+    event.dataTransfer.dropEffect = valid ? (trayDrag.adding ? 'copy' : 'move') : 'none';
+});
+
+function endTrayDrag() {
+    if (!trayDrag) return;
+    trayPanel.classList.remove('adding', 'removing');
+    trayHint.textContent = defaultTrayHint;
+    toggleTray(trayDrag.wasOpen);
+    trayDrag = null;
+}
+
+document.addEventListener('drop', event => {
+    if (!trayDrag) return;
+    event.preventDefault();
+    const { adding, index } = trayDrag;
+    const inside = trayPanel.contains(event.target);
+    endTrayDrag();
+    if (adding && inside && cardsDB[index]) addToTray(cardsDB[index]);
+    if (!adding && !inside) removeTrayCard(index);
+});
+document.addEventListener('dragend', endTrayDrag);
 
 
 // Fallback for missing funcs
@@ -1308,6 +1532,12 @@ window.renderParamButtons = (targetId, nameAttr) => {
         "冷静さ", "キック精度", "ボールタッチ", "マーク", "1対1", "スタミナ"
     ];
     const gkStats = ["セービング", "反応速度", "1対1"];
+    // 7列の並びを保ったまま、狭い画面だけ長い名称を短く表示する。
+    const compactLabels = {
+        "ショートパス":"短パス", "ロングパス":"長パス", "キック精度":"精度",
+        "セービング":"セーブ", "パスカット":"Pカット", "反応速度":"反応",
+        "コンタクト":"コンタ", "ボールタッチ":"タッチ"
+    };
 
     // 並び替えグリッドの場合のみ、最上行に列一括選択ヘッダーを挿入
     if (targetId === 'sortParamsGrid') {
@@ -1330,7 +1560,11 @@ window.renderParamButtons = (targetId, nameAttr) => {
         div.className = `chk-btn param ${isGk ? 'param-gk' : ''}`;
         const id = `${nameAttr}_${s}`;
         
-        div.innerHTML = `<input type="checkbox" name="${nameAttr}" value="${s}" id="${id}"><label for="${id}">${s}</label>`;
+        const compact = compactLabels[s];
+        const label = compact
+            ? `<span class="param-label-full">${s}</span><span class="param-label-compact" aria-hidden="true">${compact}</span>`
+            : s;
+        div.innerHTML = `<input type="checkbox" name="${nameAttr}" value="${s}" id="${id}" aria-label="${s}"><label for="${id}" title="${s}">${label}</label>`;
         container.appendChild(div);
     });
 
@@ -1346,38 +1580,154 @@ window.renderParamButtons = (targetId, nameAttr) => {
     }
 };
 
-window.openFilterModal = () => {
-    // ボタン生成
-    renderParamButtons('filterParamsGrid', 'f_prm');
-    renderParamButtons('sortParamsGrid', 's_prm');
+let sortBonusDraft;
 
-    // 現在の状態をUIに反映
+function setSortBonusDraft(pos, style, nations = []) {
+    sortBonusDraft = { pos, style, nations };
+    document.getElementById('sortBonusSummary').textContent =
+        [...pos, ...style, ...nations].join('・') || '指定なし（ボーナスなし）';
+}
+
+function setFilterChecks(name, vals) {
+    document.querySelectorAll(`input[name="${name}"]`).forEach(el => {
+        el.checked = vals.includes(el.value);
+    });
+}
+
+function getFilterChecks(name) {
+    return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`), el => el.value);
+}
+
+// プレースタイルの選択は別ダイアログで行い、親の絞り込み確定まではチェック状態だけを保持する。
+let filterStyleBeforeOpen = [];
+
+function updateFilterStyleSummary() {
+    const selected = getFilterChecks('f_sty');
+    document.getElementById('filterStyleSummary').textContent = selected.join('・') || '指定なし';
+    document.getElementById('btnFilterStyle').textContent = selected.length ? '選択（'+selected.length+'件）' : '選択';
+}
+
+window.updateFilterStyleCount = () => {
+    document.getElementById('filterStyleCount').textContent = getFilterChecks('f_sty').length+'件選択中';
+};
+
+window.openFilterStyleModal = () => {
+    filterStyleBeforeOpen = getFilterChecks('f_sty');
+    updateFilterStyleCount();
+    const dialog = document.getElementById('filterStyleModal');
+    dialog.showModal();
+    dialog.querySelector('.modal-body').scrollTop = 0;
+};
+
+window.closeFilterStyleModal = (apply = false) => {
+    if (!apply) setFilterChecks('f_sty',filterStyleBeforeOpen);
+    updateFilterStyleSummary();
+    document.getElementById('filterStyleModal').close();
+    document.getElementById('btnFilterStyle').focus({preventScroll:true});
+};
+
+window.openSortBonusModal = () => {
+    const options = document.getElementById('sortBonusOptions');
+    options.replaceChildren();
+    {
+        const grids = [
+            document.querySelector('#filterBonuses .filter-grid-compact'),
+            document.getElementById('filterStyleOptions'),
+            document.getElementById('filterNationOptions')
+        ];
+        grids.forEach(grid => {
+            const copy = grid.cloneNode(true);
+            copy.removeAttribute('id');
+            copy.removeAttribute('onchange');
+            const heading = document.createElement('h5');
+            heading.className = 'filter-bonus-heading';
+            heading.textContent = grid.id === 'filterStyleOptions' ? 'プレースタイル' :
+                grid.id === 'filterNationOptions' ? '国籍' : 'ポジション';
+            options.appendChild(heading);
+            copy.querySelectorAll('input').forEach(el => {
+                el.id = 's_' + el.id;
+                el.name = el.name.replace('f_', 's_');
+                el.nextElementSibling.htmlFor = el.id;
+            });
+            options.appendChild(copy);
+        });
+    }
+    setFilterChecks('s_pos', sortBonusDraft.pos);
+    setFilterChecks('s_sty', sortBonusDraft.style);
+    setFilterChecks('s_nation', sortBonusDraft.nations);
+    document.getElementById('filterModal').inert = true;
+    const modal = document.getElementById('sortBonusModal');
+    modal.style.display = 'flex';
+    modal.querySelector('.modal-body').scrollTop = 0;
+    modal.querySelector('.btn-close').focus({ preventScroll: true });
+};
+
+window.checkSortBonuses = (checked) => {
+    document.querySelectorAll('#sortBonusOptions input').forEach(el => el.checked = checked);
+};
+
+window.closeSortBonusModal = () => {
+    document.getElementById('sortBonusModal').style.display = 'none';
+    document.getElementById('filterModal').inert = false;
+    document.querySelector('#sortBonusSettings .btn-primary').focus({ preventScroll: true });
+};
+
+window.applySortBonuses = () => {
+    setSortBonusDraft(getFilterChecks('s_pos'), getFilterChecks('s_sty'), getFilterChecks('s_nation'));
+    closeSortBonusModal();
+};
+
+window.updateSortExplanation = () => {
+    const useLevel = document.getElementById('s_use_my_level').checked;
+    document.getElementById('sortExplanation').textContent = simSelectState.active
+        ? '登録Lvと選手の育成条件を使います。GKは守備3項目、他のポジションはGK専用3項目を集計から除きます。'
+        : useLevel ? '所持は登録Lv、未所持は0点で計算します。' : '最大Lv（SSR 50・SR 45）で計算します。';
+};
+
+function syncFilterControls() {
+    const sim = simSelectState.active;
+    const needsPlayer = sim && (!selectedPos || !selectedStyle);
     document.getElementById('f_rar_SSR').checked = dbFilter.rarity.SSR;
     document.getElementById('f_rar_SR').checked = dbFilter.rarity.SR;
-    document.getElementById('f_owned_only').checked = dbFilter.ownedOnly;
-    
-    if(document.getElementById('f_has_skill')) document.getElementById('f_has_skill').checked = dbFilter.hasSkill;
-    if(document.getElementById('f_has_ability')) document.getElementById('f_has_ability').checked = dbFilter.hasAbility;
-    if(document.getElementById('f_has_special')) document.getElementById('f_has_special').checked = dbFilter.hasSpecial;
+    document.getElementById('f_owned_only').checked = sim || (!ownershipDraft && dbFilter.ownedOnly);
+    document.getElementById('f_owned_only').disabled = sim || !!ownershipDraft;
+    document.getElementById('f_favorite_only').checked = dbFilter.favoriteOnly;
+    document.getElementById('f_has_skill').checked = dbFilter.hasSkill;
+    document.getElementById('f_has_ability').checked = dbFilter.hasAbility;
+    document.getElementById('f_has_special').checked = dbFilter.hasSpecial;
 
-    const setChecks = (name, vals) => {
-        document.querySelectorAll(`input[name="${name}"]`).forEach(el => {
-            el.checked = vals.includes(el.value);
-        });
-    };
-    setChecks('f_pos', dbFilter.pos);
-    setChecks('f_sty', dbFilter.style);
-    setChecks('f_prm', dbFilter.params);
-    setChecks('s_prm', dbFilter.sortParams);
-    
-    const radio = document.querySelector(`input[name="f_logic"][value="${dbFilter.paramLogic}"]`);
-    if(radio) radio.checked = true;
+    setFilterChecks('f_release', dbFilter.releaseTypes);
+    setFilterChecks('sad_rarity', dbFilter.saRarities);
+    setFilterChecks('f_pos', dbFilter.pos);
+    setFilterChecks('f_sty', dbFilter.style);
+    updateFilterStyleSummary();
+    setFilterChecks('f_nation', dbFilter.nations);
+    setFilterChecks('f_prm', dbFilter.params);
+    setFilterChecks('f_logic', [dbFilter.paramLogic]);
+    setFilterChecks('s_basic', [dbFilter.basicSort]);
+    document.getElementById('s_split_rarity').checked = dbFilter.splitRarity;
+    document.getElementById('s_favorite_first').checked = dbFilter.favoriteFirst;
+    setFilterChecks('s_prm', dbFilter.sortParams);
+    setSortBonusDraft(dbFilter.sortPos, dbFilter.sortStyle, dbFilter.sortNations);
+    saDetailDraft = structuredClone(dbFilter.saDetail);
+    updateSaDetailSummary();
+    document.getElementById('s_ovr').parentElement.hidden = !sim;
+    document.getElementById('s_ovr').disabled = needsPlayer;
+    document.getElementById('simSortContext').textContent = sim ? simSortContext() : '';
+    document.getElementById('sortParamsGrid').parentElement.inert = needsPlayer;
+    document.getElementById('s_use_my_level').checked = sim || dbFilter.useMyLevel;
+    document.getElementById('s_use_my_level').disabled = sim;
+    document.getElementById('sortBonusSettings').hidden = sim;
+    updateSortExplanation();
+}
 
-    if(document.getElementById('s_use_my_level')) 
-        document.getElementById('s_use_my_level').checked = dbFilter.useMyLevel;
-
+window.openFilterModal = (tabName = 'filter') => {
+    renderParamButtons('filterParamsGrid', 'f_prm');
+    renderParamButtons('sortParamsGrid', 's_prm');
+    renderFilterBonusOptions();
+    syncFilterControls();
     document.getElementById('filterModal').style.display = 'flex';
-    switchFilterTab('filter');
+    switchFilterTab(tabName);
 };
 
 window.closeFilterModal = () => {
@@ -1385,44 +1735,44 @@ window.closeFilterModal = () => {
 };
 
 window.switchFilterTab = (tabName) => {
-    document.querySelectorAll('.filter-tab-content').forEach(el => el.style.display = 'none');
-    document.getElementById(`tab-${tabName}`).style.display = 'block';
-    
-    document.querySelectorAll('.modal-tab-btn').forEach(el => el.classList.remove('active'));
-    // クリックされたボタンをアクティブ化（eventが取れない場合は簡易処理）
-    const btns = document.querySelectorAll('.modal-tab-btn');
-    if (tabName === 'filter' && btns[0]) btns[0].classList.add('active');
-    if (tabName === 'sort' && btns[1]) btns[1].classList.add('active');
+    document.querySelectorAll('#filterModal .filter-tab-content').forEach(el => {
+        el.style.display = el.id === 'tab-' + tabName ? 'block' : 'none';
+    });
+    const btns = document.querySelectorAll('#filterModal .modal-tab-btn');
+    btns[0].classList.toggle('active', tabName === 'filter');
+    btns[1].classList.toggle('active', tabName === 'sort');
+    document.querySelector('#filterModal .modal-body').scrollTop = 0;
 };
 
 window.applyFilters = () => {
     dbFilter.rarity.SSR = document.getElementById('f_rar_SSR').checked;
     dbFilter.rarity.SR = document.getElementById('f_rar_SR').checked;
-    dbFilter.ownedOnly = document.getElementById('f_owned_only').checked;
-    
-    if(document.getElementById('f_has_skill')) dbFilter.hasSkill = document.getElementById('f_has_skill').checked;
-    if(document.getElementById('f_has_ability')) dbFilter.hasAbility = document.getElementById('f_has_ability').checked;
-    if(document.getElementById('f_has_special')) dbFilter.hasSpecial = document.getElementById('f_has_special').checked;
+    if (!ownershipDraft) dbFilter.ownedOnly = !simSelectState.active && document.getElementById('f_owned_only').checked;
+    dbFilter.favoriteOnly = document.getElementById('f_favorite_only').checked;
+    dbFilter.hasSkill = document.getElementById('f_has_skill').checked;
+    dbFilter.hasAbility = document.getElementById('f_has_ability').checked;
+    dbFilter.hasSpecial = document.getElementById('f_has_special').checked;
 
-    const getChecks = (name) => {
-        const arr = [];
-        document.querySelectorAll(`input[name="${name}"]:checked`).forEach(el => arr.push(el.value));
-        return arr;
-    };
-    dbFilter.pos = getChecks('f_pos');
-    dbFilter.style = getChecks('f_sty');
-    dbFilter.params = getChecks('f_prm');
-    
-    const logicEl = document.querySelector('input[name="f_logic"]:checked');
-    dbFilter.paramLogic = logicEl ? logicEl.value : 'OR';
-
-    dbFilter.sortParams = getChecks('s_prm');
-    
-    if(document.getElementById('s_use_my_level'))
-        dbFilter.useMyLevel = document.getElementById('s_use_my_level').checked;
+    dbFilter.releaseTypes = getFilterChecks('f_release');
+    dbFilter.saRarities = getFilterChecks('sad_rarity');
+    dbFilter.pos = getFilterChecks('f_pos');
+    dbFilter.style = getFilterChecks('f_sty');
+    dbFilter.nations = getFilterChecks('f_nation');
+    dbFilter.saDetail = structuredClone(saDetailDraft || emptySaDetail());
+    dbFilter.params = getFilterChecks('f_prm');
+    dbFilter.paramLogic = getFilterChecks('f_logic')[0];
+    dbFilter.basicSort = getFilterChecks('s_basic')[0] || 'name';
+    dbFilter.splitRarity = document.getElementById('s_split_rarity').checked;
+    dbFilter.favoriteFirst = document.getElementById('s_favorite_first').checked;
+    dbFilter.sortParams = getFilterChecks('s_prm');
+    dbFilter.sortPos = sortBonusDraft.pos;
+    dbFilter.sortStyle = sortBonusDraft.style;
+    dbFilter.sortNations = sortBonusDraft.nations;
+    dbFilter.useMyLevel = !simSelectState.active && document.getElementById('s_use_my_level').checked;
 
     renderDatabase();
     closeFilterModal();
+    window.scrollTo(0, 0);
 };
 
 // --- Simulator Condition Logic ---
@@ -1438,80 +1788,127 @@ window.changeCondition = (val, btn) => {
     if (typeof updateCalc === 'function') updateCalc();
 };
 
-// --- Bulk Selection Mode Logic (Phase 4) ---
+// --- 所持管理と一括選択 ---
+function inventoryStage(rarity, saved) {
+    if (!saved?.owned) return -1;
+    const base = rarity === 'SSR' ? 30 : 25;
+    return Math.min(4, Math.max(0, Math.ceil(((Number(saved.level) || 1) - base) / 5)));
+}
+
+function inventoryAtStage(card, saved, stage) {
+    const base = card.rarity === 'SSR' ? 30 : 25;
+    const next = {...(saved || {}), owned: stage >= 0};
+    if (stage >= 0) next.level = base + stage * 5;
+    else if (next.level == null) next.level = base;
+    return next;
+}
+
+window.startOwnershipMode = () => {
+    if (simSelectState.active || isSelectMode || appMode !== 'mycards') return;
+    ownershipDraft = new Map();
+    document.getElementById('ownershipBar').hidden = false;
+    document.getElementById('ownershipCount').textContent = '0枚変更';
+    document.getElementById('compareTray').style.display = 'none';
+    window.scrollTo(0,0);
+    renderDatabase();
+};
+
+function updateOwnershipTile(el, item) {
+    const saved = ownershipDraft.get(item.key) || myCards[item.key] || {};
+    const stage = inventoryStage(item.original.rarity, saved);
+    el.classList.toggle('owned', stage >= 0);
+    el.classList.toggle('unowned', stage < 0);
+    el.classList.toggle('ownership-edited', ownershipDraft.has(item.key));
+    el.dataset.stage = String(stage);
+    el.querySelector('.ownership-overlay').innerHTML = renderLimitBreak(item.original.rarity, saved.owned, saved.level);
+    el.querySelector('.grid-ownership').innerHTML =
+        renderLimitBreak(item.original.rarity, saved.owned, saved.level) +
+        (saved.owned ? `<span class="card-level">Lv${Number(saved.level)}</span>` : '');
+    el.setAttribute('aria-label', item.original.name + ' ' + (stage === -1 ? '未所持' : stage === 4 ? '完凸' : stage + '凸'));
+}
+
+function changeOwnershipTile(el, item, event) {
+    const saved = ownershipDraft.get(item.key) || myCards[item.key] || {};
+    const stage = inventoryStage(item.original.rarity, saved);
+    const now = performance.now();
+    const last = Number(el.dataset.tapTime || 0);
+    const doubleTap = event?.detail === 2 || (event?.detail > 0 && last && now-last < 340);
+    el.dataset.tapTime = doubleTap ? '0' : String(now);
+    ownershipDraft.set(item.key, inventoryAtStage(item.original, saved, doubleTap ? 4 : stage === 4 ? -1 : stage+1));
+    updateOwnershipTile(el, item);
+    document.getElementById('ownershipCount').textContent = ownershipDraft.size + '枚変更';
+    el.classList.remove('ownership-tap');
+    void el.offsetWidth;
+    el.classList.add('ownership-tap');
+}
+
+window.finishOwnershipMode = (commit) => {
+    if (!ownershipDraft) return;
+    if (commit) {
+        ownershipDraft.forEach((value, key) => { myCards[key] = value; });
+        saveInv();
+        if (typeof updateCalc === 'function') updateCalc();
+    }
+    ownershipDraft = null;
+    document.getElementById('ownershipBar').hidden = true;
+    document.getElementById('compareTray').style.display = 'block';
+    renderDatabase();
+};
+function leaveOwnershipDraft() {
+    if (ownershipDraft?.size && !confirm('所持状況の未保存の変更を取り消しますか？')) return false;
+    finishOwnershipMode(false);
+    return true;
+}
 
 window.toggleSelectMode = () => {
+    if (ownershipDraft || simSelectState.active) return;
     isSelectMode = !isSelectMode;
-    selectedKeys.clear(); // モード切替時にリセット
-    
-    // UI制御
-    const bar = document.getElementById('bulkActionBar');
-    const btn = document.getElementById('btnSelectMode');
-    const tray = document.getElementById('compareTray');
-    
-    if (isSelectMode) {
-        if(bar) bar.classList.add('active');
-        if(btn) btn.classList.add('active');
-        if(tray) tray.style.display = 'none'; // トレイを隠す
-    } else {
-        if(bar) bar.classList.remove('active');
-        if(btn) btn.classList.remove('active');
-        if(tray) tray.style.display = 'block'; // トレイを戻す
-    }
-    
-    // 表示更新
+    selectedKeys.clear();
+    document.getElementById('bulkActionBar').classList.toggle('active', isSelectMode);
+    document.getElementById('compareTray').style.display = isSelectMode ? 'none' : 'block';
+    if (isSelectMode) window.scrollTo(0, 0);
     updateBulkCount();
     renderDatabase();
 };
 
 window.toggleBulkSelect = (key) => {
-    if (selectedKeys.has(key)) {
-        selectedKeys.delete(key);
-    } else {
-        selectedKeys.add(key);
+    if (selectedKeys.has(key)) selectedKeys.delete(key);
+    else selectedKeys.add(key);
+    const tile = [...document.querySelectorAll('#dbGrid .db-card')].find(el => el.dataset.cardKey === key);
+    if (tile) {
+        const selected = selectedKeys.has(key);
+        tile.classList.toggle('bulk-selected', selected);
+        tile.setAttribute('aria-pressed', String(selected));
     }
-    // 全体再描画は重いので、DOMのクラスだけ操作して最適化
-    // (renderDatabaseのロジックと整合性を取るため、今回はシンプルに再描画を呼ぶ形でも可。
-    //  ただし、スムーズな動作のためにrenderDatabaseを呼びます)
-    renderDatabase(); 
     updateBulkCount();
 };
 
 window.updateBulkCount = () => {
-    const el = document.getElementById('bulkCount');
-    if(el) el.innerText = selectedKeys.size;
+    document.getElementById('bulkCount').textContent = selectedKeys.size;
 };
 
+window.advanceSelectedLimitBreak = () => {
+    if (!selectedKeys.size) return alert('カードを選択してください。');
+    let changes = 0;
+    for (const c of cardsDB) {
+        const key = c.name + '_' + c.title;
+        if (!selectedKeys.has(key)) continue;
+        const saved = myCards[key];
+        const stage = inventoryStage(c.rarity, saved);
+        if (stage < 0 || stage >= 4) continue;
+        myCards[key] = inventoryAtStage(c, saved, stage + 1);
+        changes++;
+    }
+    if (!changes) return alert('限界突破できる所持カードがありません。');
+    saveInv();
+    updateCalc();
+    renderDatabase();
+};
+
+// 旧入口は、統合したレベル・所持変更へ接続する。
 window.execBulkAction = (action, value) => {
-    if (selectedKeys.size === 0) return alert("カードが選択されていません");
-    if (!confirm(`${selectedKeys.size}枚のカードを更新しますか？`)) return;
-
-    selectedKeys.forEach(key => {
-        // データがなければ作成
-        if (!myCards[key]) {
-            // 元カード情報を探す (少し非効率だが安全策)
-            const [name, title] = key.split('_'); 
-            const card = cardsDB.find(c => c.name === name && c.title === title);
-            const defaultLvl = (card && card.rarity === 'SSR') ? 50 : 45;
-            myCards[key] = { owned: false, level: defaultLvl, favorite: false };
-        }
-
-        if (action === 'owned') {
-            myCards[key].owned = value;
-        } else if (action === 'level_max') {
-            // 所持状態にしてレベルMAXへ
-            myCards[key].owned = true;
-            // カード情報からレアリティ判定が必要
-            const [name, title] = key.split('_'); 
-            const card = cardsDB.find(c => c.name === name && c.title === title);
-            myCards[key].level = (card && card.rarity === 'SSR') ? 50 : 45;
-        }
-    });
-
-    saveInv(); // 保存
-    
-    alert("更新しました");
-    toggleSelectMode(); // 完了したらモード終了
+    if (action === 'owned') applyBulkLimitBreak(value ? 0 : -1);
+    else if (action === 'level_max') applyBulkLimitBreak(4);
 };
 
 // カードセット実行
@@ -1571,38 +1968,17 @@ window.setBulkLevelVal = (val) => {
 };
 
 // 4. 一括凸適用実行 (新規追加)
-window.applyBulkLimitBreak = (lbIndex) => {
-    // lbIndex: 0=無凸 ... 4=完凸
-    if (!confirm(`${selectedKeys.size}枚のカードを ${lbIndex}凸 相当のレベルに設定しますか？\n(SSRならLv${lbIndex*5+30}, SRならLv${lbIndex*5+25})`)) return;
-    
-    selectedKeys.forEach(key => {
-        // カード情報を取得
-        const [name, title] = key.split('_'); 
-        const card = cardsDB.find(c => c.name === name && c.title === title);
-        const rarity = card ? card.rarity : 'SSR'; // デフォルトSSR扱い
-        
-        let newLvl = 1;
-        if (rarity === 'SSR') {
-            // SSR: 30, 35, 40, 45, 50
-            newLvl = 30 + (lbIndex * 5);
-        } else {
-            // SR: 25, 30, 35, 40, 45
-            newLvl = 25 + (lbIndex * 5);
-        }
-
-        if (!myCards[key]) {
-            myCards[key] = { owned: true, level: newLvl, favorite: false };
-        } else {
-            myCards[key].level = newLvl;
-            myCards[key].owned = true; 
-        }
-    });
-    
-    saveInv(); // 保存
-    
-    document.getElementById('bulkLevelModal').style.display = 'none'; 
-    alert("更新しました");
-    
+window.applyBulkLimitBreak = (stage) => {
+    if (!selectedKeys.size || !Number.isInteger(stage) || stage < -1 || stage > 4) return;
+    const state = stage === -1 ? '未所持' : stage === 4 ? '完凸' : stage + '凸';
+    if (!confirm(selectedKeys.size + '枚を' + state + 'に設定しますか？')) return;
+    for (const card of cardsDB) {
+        const key = card.name + '_' + card.title;
+        if (selectedKeys.has(key)) myCards[key] = inventoryAtStage(card, myCards[key], stage);
+    }
+    saveInv();
+    updateCalc();
+    document.getElementById('bulkLevelModal').style.display = 'none';
     toggleSelectMode();
 };
 
@@ -1845,7 +2221,8 @@ window.execSubstituteSearch = () => {
 
     // 通常のフィルタをリセットして競合を防ぐ
     resetFilters();
-    substituteSearch.active = true; // resetFiltersで消えるため再度trueに
+    dbFilter.splitRarity = false; // 代用検索は一致率順を優先
+    substituteSearch.active = true;
     
     // スクロールを上部に戻す
     window.scrollTo(0,0);
@@ -1965,197 +2342,295 @@ function calculateSubstituteScore(baseCardObj, targetCardObj, criteria, useBonus
     return 0;
 }
 
-// --- 全体お知らせモーダル 制御 ---
-window.closeInfoAnnounceModal = () => {
-    if (typeof infoDB !== 'undefined' && infoDB) {
-        localStorage.setItem('tra_read_info_id', infoDB.id);
-    }
-    document.getElementById('infoAnnounceModal').style.display = 'none';
+// --- お知らせ履歴・起動時の未確認通知 ---
+let displayedAnnouncementId = null;
+let announcementOpenedForStartup = false;
+let startupAnnouncementQueue = [];
+let startupAnnouncementsDeferred = false;
+let announcementReadIdsInMemory = null;
+
+function validAnnouncement(info) {
+    return info && info.id != null && typeof info.title === 'string' && typeof info.message === 'string';
+}
+
+function legacyAnnouncementRead(id) {
+    const read = localStorage.getItem('tra_read_info_id');
+    if (read === null) return false;
+    if (read === String(id)) return true;
+    return Number.isFinite(Number(read)) && Number.isFinite(Number(id)) && Number(read) >= Number(id);
+}
+
+function storedAnnouncementReadIds() {
+    try {
+        const ids = JSON.parse(localStorage.getItem('tra_read_info_ids')||'null');
+        return Array.isArray(ids) ? new Set([...ids.map(String),...(announcementReadIdsInMemory||[])]) : announcementReadIdsInMemory;
+    } catch { return announcementReadIdsInMemory; }
+}
+
+function isAnnouncementRead(id) {
+    const ids = storedAnnouncementReadIds();
+    return ids ? ids.has(String(id)) : legacyAnnouncementRead(id);
+}
+
+function markAnnouncementRead(id) {
+    // v4の既読判定を最初の確認時に個別IDへ引き継ぐ。
+    const ids = storedAnnouncementReadIds() || new Set(
+        announcementRows(infoDB).filter(row=>legacyAnnouncementRead(row.id)).map(row=>String(row.id))
+    );
+    ids.add(String(id));
+    announcementReadIdsInMemory = ids;
+    try {
+        localStorage.setItem('tra_read_info_ids',JSON.stringify([...ids]));
+        if (!legacyAnnouncementRead(id)) localStorage.setItem('tra_read_info_id',String(id));
+    } catch (error) { console.warn('お知らせの確認状態を保存できませんでした',error); }
+}
+
+window.showCurrentAnnouncement = () => {
+    switchView('announcements');
+    if (currentView === 'announcements') window.scrollTo(0,0);
 };
 
-// --- スキル・アビリティ詳細判定ロジック ---
-function checkCardMatchesSaDetail(card, saDetail) {
-    if (!saDetail || !saDetail.active) return true;
-    if (!card.abilities || card.abilities.length === 0) return false;
-
-    return card.abilities.some(ab => {
-        const saName = (typeof ab === 'object' && ab !== null) ? ab.name : ab;
-        const saRarity = (typeof ab === 'object' && ab !== null) ? ab.rarity : (card.rarity === 'SSR' ? 'Gold' : 'Silver');
-
-        const sObj = skillsDB.find(s => s.name === saName && (!s.rarity || s.rarity === saRarity));
-        const aObj = abilitiesDB.find(a => a.name === saName && (!a.rarity || a.rarity === saRarity));
-        const isSkill = !!sObj;
-
-        // 1. 区分チェック ('all', 'skill', 'ability')
-        if (saDetail.type === 'skill' && !isSkill) return false;
-        if (saDetail.type === 'ability' && isSkill) return false;
-
-        // 2. レアリティチェック
-        if (saDetail.rarities.length > 0 && !saDetail.rarities.includes(saRarity)) return false;
-
-        // 3. スキルタイプチェック
-        if (saDetail.skillTypes.length > 0) {
-            if (!isSkill || !sObj.skill_type || !saDetail.skillTypes.includes(sObj.skill_type)) return false;
+function renderPublicAnnouncementList() {
+    const list = document.getElementById('publicAnnouncementList');
+    const status = document.getElementById('publicAnnouncementStatus');
+    const refresh = document.getElementById('btnRefreshPublicAnnouncements');
+    if (!list || !status || !refresh) return;
+    const rows = announcementRows(infoDB);
+    refresh.disabled = announcementLoadState === 'loading';
+    status.textContent = {
+        loading: 'お知らせを取得中…',
+        cached: '保存済みの履歴を表示しています。最新情報は取得できませんでした。',
+        unavailable: 'お知らせを取得できませんでした。更新してください。'
+    }[announcementLoadState] || '';
+    list.replaceChildren();
+    if (!rows.length && announcementLoadState === 'ready') {
+        const empty = document.createElement('p');
+        empty.className = 'filter-note';
+        empty.textContent = '配信されたお知らせはありません。';
+        list.append(empty);
+    }
+    for (const row of rows) {
+        const unread = !isAnnouncementRead(row.id);
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'public-announcement-item'+(unread ? ' is-unread' : '');
+        item.dataset.announcementId = String(row.id);
+        const title = document.createElement('strong');
+        title.className = 'announcement-title';
+        title.textContent = row.title;
+        const date = document.createElement('span');
+        date.className = 'announcement-date';
+        date.textContent = row.date;
+        item.append(title,date);
+        if (unread) {
+            const badge = document.createElement('span');
+            badge.className = 'announcement-unread';
+            badge.textContent = '未確認';
+            item.append(badge);
         }
+        const chevron = document.createElement('i');
+        chevron.className = 'fa-solid fa-chevron-right announcement-chevron';
+        chevron.setAttribute('aria-hidden','true');
+        item.append(chevron);
+        item.onclick = ()=>openAnnouncementDetail(row.id);
+        list.append(item);
+    }
+}
 
-        // 4. アビリティ発動条件チェック
-        if (saDetail.conditions.length > 0) {
-            if (isSkill || !aObj.condition || !saDetail.conditions.includes(aObj.condition)) return false;
+function openAnnouncementDetail(id,startup=false) {
+    const info = announcementRows(infoDB).find(row=>String(row.id)===String(id));
+    if (!info) return;
+    displayedAnnouncementId = String(info.id);
+    announcementOpenedForStartup = startup;
+    document.getElementById('infoAnnounceTitle').textContent = info.title;
+    document.getElementById('infoAnnounceDate').textContent = info.date;
+    document.getElementById('infoAnnounceMessage').textContent = info.message;
+    document.getElementById('btnDeferAnnouncement').textContent = startup ? '後で読む' : '戻る';
+    document.getElementById('btnConfirmAnnouncement').textContent = isAnnouncementRead(info.id) ? '閉じる' : '確認しました';
+    const modal = document.getElementById('infoAnnounceModal');
+    modal.style.display = 'flex';
+    modal.querySelector('.modal-body').scrollTop = 0;
+    document.getElementById('btnConfirmAnnouncement').focus({preventScroll:true});
+}
+
+function showNextStartupAnnouncement() {
+    while (startupAnnouncementQueue.length) {
+        const id = startupAnnouncementQueue.shift();
+        if (!isAnnouncementRead(id) && announcementRows(infoDB).some(row=>String(row.id)===id)) {
+            openAnnouncementDetail(id,true);
+            return;
         }
+    }
+}
 
-        // 5. 上昇パラメータ項目チェック
-        if (saDetail.targetStats.length > 0) {
-            let statsInSa = [];
-            if (isSkill && sObj.params) {
-                statsInSa = sObj.params.map(p => p.stat);
-            } else if (!isSkill && aObj.targets) {
-                statsInSa = aObj.targets;
+function showUnreadAnnouncement() {
+    if (startupAnnouncementsDeferred) return;
+    const unread = announcementRows(infoDB).filter(row=>!isAnnouncementRead(row.id)).map(row=>String(row.id));
+    if (document.getElementById('infoAnnounceModal').style.display === 'flex') {
+        if (announcementOpenedForStartup) startupAnnouncementQueue = unread.filter(id=>id!==displayedAnnouncementId);
+        return;
+    }
+    startupAnnouncementQueue = unread;
+    showNextStartupAnnouncement();
+}
+
+window.closeInfoAnnounceModal = (confirmed=true) => {
+    const id = displayedAnnouncementId;
+    const startup = announcementOpenedForStartup;
+    if (id !== null && confirmed) markAnnouncementRead(id);
+    displayedAnnouncementId = null;
+    announcementOpenedForStartup = false;
+    document.getElementById('infoAnnounceModal').style.display = 'none';
+    renderPublicAnnouncementList();
+    if (startup && confirmed) {
+        showNextStartupAnnouncement();
+    } else {
+        if (startup) startupAnnouncementsDeferred = true;
+        startupAnnouncementQueue = [];
+        if (currentView === 'announcements') {
+            const item = [...document.querySelectorAll('#publicAnnouncementList button')].find(button=>button.dataset.announcementId===id);
+            item?.focus({preventScroll:true});
+        }
+    }
+};
+
+// --- ボーナス・スキル詳細の共通絞り込み ---
+function renderFilterBonusOptions() {
+    const positionGrid = document.querySelector('#filterBonuses .filter-grid-compact');
+    FILTER_POSITION_ORDER.forEach(pos => {
+        const input = [...positionGrid.querySelectorAll('input')].find(el => el.value === pos);
+        if (input) positionGrid.appendChild(input.parentElement);
+    });
+    const chips = (parentId, name, values, withIcon) => {
+        const parent = document.getElementById(parentId);
+        parent.replaceChildren();
+        for (const [index, value] of values.entries()) {
+            const div = document.createElement('div');
+            div.className = 'chk-btn';
+            const id = name + '_' + index;
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = name;
+            input.value = value;
+            input.id = id;
+            const label = document.createElement('label');
+            label.htmlFor = id;
+            if (withIcon) {
+                const icon = document.createElement('img');
+                icon.src = 'img/styles/' + STYLE_ICONS[value] + '.png';
+                icon.alt = '';
+                label.append(icon);
             }
-            const hasStat = saDetail.targetStats.some(st => statsInSa.includes(st));
-            if (!hasStat) return false;
+            const nameLabel = document.createElement('span');
+            nameLabel.textContent = value;
+            label.append(nameLabel);
+            div.append(input,label);
+            parent.append(div);
         }
+    };
+    chips('filterStyleOptions','f_sty',orderedPlayStyles(),true);
+    chips('filterNationOptions','f_nation',getPresentBonusNations(),false);
+    if (!getPresentBonusNations().length) document.getElementById('filterNationOptions').textContent = '登録された国籍ボーナスなし';
+}
 
+function emptySaDetail() {
+    return {active:false, type:'skill', skillTypes:[], induced:[], conditions:[], targetStats:[]};
+}
+
+function refreshSaDetailActive(detail) {
+    detail.active = true;
+}
+
+function checkCardMatchesSaDetail(card, detail, rarities = []) {
+    if (!detail?.active) return true;
+    return (card.abilities || []).some(ref => {
+        const resolved = resolveCardSA(card, ref);
+        if (rarities.length && !rarities.includes(resolved.rarity)) return false;
+        const skill = skillsDB.find(s => s.name === resolved.name && s.rarity === resolved.rarity)
+            || (resolved.isSkill && skillsDB.find(s => s.name === resolved.name));
+        const ability = abilitiesDB.find(a => a.name === resolved.name && a.rarity === resolved.rarity)
+            || (resolved.isAbility && abilitiesDB.find(a => a.name === resolved.name));
+        if ((!skill && !ability) || detail.type === 'skill' && !skill || detail.type === 'ability' && !ability) return false;
+        if (detail.skillTypes.length && (!skill || !skillCategories(skill).some(type=>detail.skillTypes.includes(type)))) return false;
+        if (detail.induced?.length && (!skill || !normalizeSkillValues(skill.additional_effect).some(type=>detail.induced.includes(type)))) return false;
+        if (detail.conditions.length && (!ability || !detail.conditions.includes(ability.condition))) return false;
+        if (detail.targetStats.length) {
+            const stats = detail.type === 'ability' ? (ability?.targets || []) : [
+                ...(skill?.params || []).map(p => p.stat),
+                ...(skill?.ally_params || []).map(p => p.stat),
+                ...(detail.type === 'all' ? ability?.targets || [] : [])
+            ];
+            if (!detail.targetStats.some(st => stats.includes(st))) return false;
+        }
         return true;
     });
 }
 
-// --- S/A詳細モーダル UI制御 ---
+let saDetailType = 'skill';
+
+function updateSaDetailSummary() {
+    const detail = saDetailDraft || emptySaDetail();
+    const label = detail.type === 'skill' ? 'スキルのみ' : detail.type === 'ability' ? 'アビリティのみ' : '';
+    const summary = document.getElementById('saDetailSummary');
+    summary.hidden = !detail.active;
+    summary.textContent = [label,...detail.skillTypes,...detail.induced.map(type=>'誘発 '+type),...detail.conditions,...detail.targetStats].filter(Boolean).join('・');
+}
+
 window.openSaDetailFilterModal = () => {
-    const modal = document.getElementById('saDetailFilterModal');
-    if (!modal) return;
-
-    // 1. スキルタイプの動的生成
-    const skillTypesSet = new Set();
-    skillsDB.forEach(s => { if (s.skill_type) skillTypesSet.add(s.skill_type); });
-    const stContainer = document.getElementById('sadSkillTypeContainer');
-    if (stContainer) {
-        stContainer.innerHTML = '';
-        Array.from(skillTypesSet).forEach((st, idx) => {
-            const id = `sadt_${idx}`;
+    const detail = saDetailDraft || dbFilter.saDetail;
+    const build = (container, name, values) => {
+        const parent = document.getElementById(container);
+        parent.replaceChildren();
+        values.forEach((value, index) => {
             const div = document.createElement('div');
             div.className = 'chk-btn';
-            div.innerHTML = `<input type="checkbox" name="sad_stype" value="${st}" id="${id}"><label for="${id}">${st}</label>`;
-            stContainer.appendChild(div);
-        });
-    }
-
-    // 2. アビリティ条件の動的生成
-    const condSet = new Set();
-    abilitiesDB.forEach(a => { if (a.condition) condSet.add(a.condition); });
-    const condContainer = document.getElementById('sadConditionContainer');
-    if (condContainer) {
-        condContainer.innerHTML = '';
-        Array.from(condSet).forEach((cd, idx) => {
-            const id = `sadc_${idx}`;
-            const div = document.createElement('div');
-            div.className = 'chk-btn';
-            div.innerHTML = `<input type="checkbox" name="sad_cond" value="${cd}" id="${id}"><label for="${id}">${cd}</label>`;
-            condContainer.appendChild(div);
-        });
-    }
-
-    // 3. 上昇パラメータ項目の生成 (全20項目)
-    const paramContainer = document.getElementById('sadTargetParamContainer');
-    if (paramContainer) {
-        paramContainer.innerHTML = '';
-        const order = [
-            "決定力", "ショートパス", "突破力", "タックル", "セービング", "ジャンプ", "走力",
-            "キック力", "ロングパス", "キープ力", "パスカット", "反応速度", "コンタクト", "敏捷性",
-            "冷静さ", "キック精度", "ボールタッチ", "マーク", "1対1", "スタミナ"
-        ];
-        order.forEach(s => {
-            const div = document.createElement('div');
-            div.className = 'chk-btn param';
-            const id = `sadp_${s}`;
-            div.innerHTML = `<input type="checkbox" name="sad_param" value="${s}" id="${id}"><label for="${id}">${s}</label>`;
-            paramContainer.appendChild(div);
-        });
-    }
-
-    // 4. 保存済み状態の復元
-    const sad = dbFilter.saDetail || { type: 'all', rarities: [], skillTypes: [], conditions: [], targetStats: [] };
-    setSaDetailType(sad.type || 'all');
-
-    const setChecks = (name, vals) => {
-        document.querySelectorAll(`input[name="${name}"]`).forEach(el => {
-            el.checked = vals.includes(el.value);
+            div.innerHTML = `<input type="checkbox" id="${name}_${index}" name="${name}" value="${escapeHtml(value)}"><label for="${name}_${index}">${escapeHtml(value)}</label>`;
+            parent.appendChild(div);
         });
     };
-    setChecks('sad_rarity', sad.rarities);
-    setChecks('sad_stype', sad.skillTypes);
-    setChecks('sad_cond', sad.conditions);
-    setChecks('sad_param', sad.targetStats);
+    build('sadSkillTypeContainer','sad_stype',ALL_SKILL_TYPES);
+    build('sadInducedContainer','sad_induced',ALL_SKILL_TYPES);
+    build('sadConditionContainer','sad_cond',[...new Set(abilitiesDB.map(a=>a.condition).filter(Boolean))]);
+    renderParamButtons('sadTargetParamContainer','sad_param');
+    setFilterChecks('sad_stype',detail.skillTypes);
+    setFilterChecks('sad_induced',detail.induced || []);
+    setFilterChecks('sad_cond',detail.conditions);
+    setFilterChecks('sad_param',detail.targetStats);
+    setSaDetailType(detail.type);
+    document.getElementById('filterModal').inert = true;
+    document.getElementById('saDetailFilterModal').style.display = 'flex';
+};
 
-    modal.style.display = 'flex';
+window.setSaDetailType = type => {
+    saDetailType = type;
+    const ids = {skill:'btnSaTypeSkill',ability:'btnSaTypeAbility'};
+    Object.entries(ids).forEach(([key,id]) => {
+        document.getElementById(id).classList.toggle('active', key === type);
+        document.getElementById(id).setAttribute('aria-pressed', String(key === type));
+    });
+    document.getElementById('sadSkillTypeGroup').style.display = type === 'skill' ? 'block' : 'none';
+    document.getElementById('sadInducedGroup').style.display = type === 'skill' ? 'block' : 'none';
+    document.getElementById('sadConditionGroup').style.display = type === 'ability' ? 'block' : 'none';
 };
 
 window.closeSaDetailFilterModal = () => {
     document.getElementById('saDetailFilterModal').style.display = 'none';
+    document.getElementById('filterModal').inert = false;
 };
-
-window.setSaDetailType = (type) => {
-    ['btnSaTypeAll', 'btnSaTypeSkill', 'btnSaTypeAbility'].forEach(id => {
-        const btn = document.getElementById(id);
-        if (btn) btn.classList.remove('active');
-    });
-    const activeBtnMap = { 'all': 'btnSaTypeAll', 'skill': 'btnSaTypeSkill', 'ability': 'btnSaTypeAbility' };
-    const activeBtn = document.getElementById(activeBtnMap[type]);
-    if (activeBtn) activeBtn.classList.add('active');
-
-    // 表示エリアの制御
-    const stGrp = document.getElementById('sadSkillTypeGroup');
-    const cdGrp = document.getElementById('sadConditionGroup');
-    
-    if (type === 'all') {
-        // ★「すべて」の場合: レアリティ選択と上昇パラメータ項目のみ表示
-        if (stGrp) stGrp.style.display = 'none';
-        if (cdGrp) cdGrp.style.display = 'none';
-    } else if (type === 'skill') {
-        // ★「スキル(S)のみ」の場合: スキルの種類を表示、発動条件は隠す
-        if (stGrp) stGrp.style.display = 'block';
-        if (cdGrp) cdGrp.style.display = 'none';
-    } else if (type === 'ability') {
-        // ★「アビリティ(A)のみ」の場合: 発動条件を表示、スキルの種類は隠す
-        if (stGrp) stGrp.style.display = 'none';
-        if (cdGrp) cdGrp.style.display = 'block';
-    }
-
-    if (!dbFilter.saDetail) dbFilter.saDetail = {};
-    dbFilter.saDetail.tempType = type;
-};
-
 window.applySaDetailFilter = () => {
-    const getChecks = (name) => {
-        const arr = [];
-        document.querySelectorAll(`input[name="${name}"]:checked`).forEach(el => arr.push(el.value));
-        return arr;
+    saDetailDraft = {
+        type:saDetailType,
+        induced: saDetailType === 'skill' ? getFilterChecks('sad_induced') : [],
+        skillTypes: saDetailType === 'skill' ? getFilterChecks('sad_stype') : [],
+        conditions: saDetailType === 'ability' ? getFilterChecks('sad_cond') : [],
+        targetStats: getFilterChecks('sad_param')
     };
-
-    const type = (dbFilter.saDetail && dbFilter.saDetail.tempType) ? dbFilter.saDetail.tempType : 'all';
-    const rarities = getChecks('sad_rarity');
-    const skillTypes = getChecks('sad_stype');
-    const conditions = getChecks('sad_cond');
-    const targetStats = getChecks('sad_param');
-
-    const hasAnyFilter = (type !== 'all') || (rarities.length > 0) || (skillTypes.length > 0) || (conditions.length > 0) || (targetStats.length > 0);
-
-    dbFilter.saDetail = {
-        active: hasAnyFilter,
-        type: type,
-        rarities: rarities,
-        skillTypes: skillTypes,
-        conditions: conditions,
-        targetStats: targetStats
-    };
-
-    renderDatabase();
+    refreshSaDetailActive(saDetailDraft);
+    updateSaDetailSummary();
     closeSaDetailFilterModal();
 };
-
 window.resetSaDetailFilter = () => {
-    document.querySelectorAll('#saDetailFilterModal input[type="checkbox"]').forEach(el => el.checked = false);
-    setSaDetailType('all');
-    dbFilter.saDetail = { active: false, type: 'all', rarities: [], skillTypes: [], conditions: [], targetStats: [] };
-    renderDatabase();
+    saDetailDraft = emptySaDetail();
+    updateSaDetailSummary();
     closeSaDetailFilterModal();
 };
