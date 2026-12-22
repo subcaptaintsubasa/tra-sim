@@ -1871,7 +1871,8 @@
       "キック精度": 2,
       "マーク": 5.3
     },
-    "growth_rate": 3
+    "growth_rate": 3,
+    "release_type": "distributed"
   },
   {
     "title": "【韓国が誇る左足】",
