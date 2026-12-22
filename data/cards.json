@@ -1835,7 +1835,8 @@
       "冷静さ": 3.7,
       "ボールタッチ": 2
     },
-    "growth_rate": 3
+    "growth_rate": 3,
+    "release_type": "distributed"
   },
   {
     "title": "【攻守万能のクストーデ】",
