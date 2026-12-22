@@ -2275,5 +2275,51 @@
     ],
     "additional_effect": [],
     "note": ""
+  },
+  {
+    "name": "強引な中央突破",
+    "rarity": "Bronze",
+    "formation_condition": [],
+    "activation_positions": [],
+    "area": [
+      0,
+      1,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0
+    ],
+    "skill_type": "ドリブル",
+    "situation": [
+      "インプレー中にドリブルをするときに確率で発動する"
+    ],
+    "params": [
+      {
+        "stat": "突破力",
+        "values": [
+          22.5,
+          23.75,
+          24,
+          25.5,
+          27
+        ]
+      },
+      {
+        "stat": "キープ力",
+        "values": [
+          22.5,
+          23.75,
+          24,
+          25.5,
+          27
+        ]
+      }
+    ],
+    "ally_params": [],
+    "additional_effect": [],
+    "note": ""
   }
 ]
