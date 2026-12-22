@@ -3094,7 +3094,8 @@
       "敏捷性": 5.3,
       "ボールタッチ": 7.3
     },
-    "growth_rate": 3
+    "growth_rate": 3,
+    "release_type": "distributed"
   },
   {
     "title": "【香港の快速WF】",
