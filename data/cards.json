@@ -1726,7 +1726,8 @@
       "ボールタッチ": 6.7,
       "スタミナ": 0.7
     },
-    "growth_rate": 3
+    "growth_rate": 3,
+    "release_type": "distributed"
   },
   {
     "title": "【新たな世界への挑戦】",
