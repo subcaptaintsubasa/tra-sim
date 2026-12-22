@@ -1910,7 +1910,8 @@
       "キック精度": 2.7,
       "ボールタッチ": 10.7
     },
-    "growth_rate": 3
+    "growth_rate": 3,
+    "release_type": "distributed"
   },
   {
     "title": "【試合を決める赤黒のショセット】",
