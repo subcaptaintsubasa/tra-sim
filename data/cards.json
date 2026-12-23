@@ -4490,5 +4490,31 @@
       "敏捷性": 2.8
     },
     "implementation_order": 132
+  },
+  {
+    "title": "【香港の万能戦士】",
+    "name": "鄭兆聰",
+    "rarity": "SR",
+    "release_type": "distributed",
+    "play_style": "ラインブレーカー",
+    "bonuses": [
+      {
+        "type": "ラインブレーカー",
+        "value": 30
+      }
+    ],
+    "bonus_type": "ラインブレーカー",
+    "bonus_value": 30,
+    "special_effects": [],
+    "abilities": [],
+    "stats": {
+      "走力": 5.2,
+      "キック力": 5,
+      "キープ力": 2.5,
+      "パスカット": 0.5,
+      "マーク": 0.2,
+      "スタミナ": 3.3
+    },
+    "implementation_order": 133
   }
 ]
