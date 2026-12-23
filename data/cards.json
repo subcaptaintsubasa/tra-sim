@@ -4506,7 +4506,12 @@
     "bonus_type": "ラインブレーカー",
     "bonus_value": 30,
     "special_effects": [],
-    "abilities": [],
+    "abilities": [
+      {
+        "name": "ムービングスナイパー",
+        "rarity": "Bronze"
+      }
+    ],
     "stats": {
       "走力": 5.2,
       "キック力": 5,
