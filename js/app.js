@@ -2673,3 +2673,77 @@ window.resetSaDetailFilter = () => {
         clearTimeout(timer);
         image.draggable = true;
         if (preview) {
+            preview.remove();
+            trayHint.textContent = defaultTrayHint;
+            trayPanel.classList.remove('adding');
+            toggleTray(wasOpen);
+        }
+    }
+
+    function startDrag() {
+        if (!canAdd()) return cancel();
+        const preview = new Image();
+        preview.src = gesture.image.currentSrc || gesture.image.src;
+        preview.alt = '';
+        preview.style.cssText = [
+            'position:fixed', 'top:0', 'left:0', 'width:55px', 'height:73px',
+            'object-fit:cover', 'border:2px solid var(--primary)', 'border-radius:5px',
+            'box-shadow:0 4px 12px #0009', 'pointer-events:none', 'z-index:950'
+        ].join(';');
+        gesture.preview = preview;
+        gesture.wasOpen = trayPanel.classList.contains('open');
+        document.body.appendChild(preview);
+        trayPanel.classList.add('adding');
+        toggleTray(true);
+        movePreview(gesture.start);
+    }
+
+    // 画像の標準ドラッグは指を触れている間だけ休止する。
+    grid.addEventListener('touchstart', event => {
+        const image = event.target.closest('img[data-compare-index]');
+        if (!image || event.touches.length !== 1 || gesture || trayDrag) return;
+        const index = Number(image.dataset.compareIndex);
+        if (!cardsDB[index]) return;
+        image.draggable = false;
+        gesture = {
+            image, index, card: cardsDB[index], start: event.touches[0],
+            timer: setTimeout(startDrag, holdMs), preview: null, moved: false
+        };
+    }, {passive: true});
+
+    grid.addEventListener('touchmove', event => {
+        if (!gesture) return;
+        if (event.touches.length !== 1 || !event.cancelable || !canAdd()) return cancel();
+        const touch = event.touches[0];
+        const start = gesture.start;
+        const distance = Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY);
+        if (!gesture.preview) {
+            if (distance > moveThreshold) cancel();
+            return;
+        }
+        event.preventDefault();
+        if (distance > moveThreshold) gesture.moved = true;
+        movePreview(touch);
+    }, {passive: false});
+
+    grid.addEventListener('touchend', event => {
+        if (!gesture) return;
+        if (!gesture.preview) return cancel();
+        if (event.cancelable) event.preventDefault();
+        const { card, moved } = gesture;
+        const drop = moved && canAdd() && overTray(event.changedTouches[0]);
+        cancel();
+        if (drop) addToTray(card);
+    }, {passive: false});
+
+    grid.addEventListener('contextmenu', event => {
+        if (gesture && event.target === gesture.image) event.preventDefault();
+    });
+    document.addEventListener('touchstart', event => {
+        if (event.touches.length > 1) cancel();
+    }, {capture: true, passive: true});
+    grid.addEventListener('touchcancel', cancel, {passive: true});
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('visibilitychange', cancel);
+})();
