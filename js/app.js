@@ -2634,3 +2634,42 @@ window.resetSaDetailFilter = () => {
     updateSaDetailSummary();
     closeSaDetailFilterModal();
 };
+
+
+// 比較リストへのタッチ追加。図鑑・Mycards の画像を長押ししてから移動する。
+;(() => {
+    const grid = document.getElementById('dbGrid');
+    if (!grid || grid.dataset.touchCompare) return;
+    grid.dataset.touchCompare = 'on';
+
+    const holdMs = 380;
+    const moveThreshold = 9;
+    let gesture = null;
+
+    function canAdd() {
+        return currentView === 'database' && !isSelectMode && !ownershipDraft &&
+            !simSelectState.active && !trayDrag && gesture.image.isConnected &&
+            cardsDB[gesture.index] === gesture.card;
+    }
+
+    function overTray(touch) {
+        const target = document.elementFromPoint(touch.clientX, touch.clientY);
+        return target && trayPanel.contains(target);
+    }
+
+    function movePreview(touch) {
+        const { clientX: x, clientY: y } = touch;
+        const left = Math.max(0, Math.min(window.innerWidth - 57, x - 28));
+        const top = y > 96 ? y - 91 : y + 15;
+        gesture.preview.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        trayHint.textContent = gesture.moved && overTray(touch)
+            ? '指を離して追加' : 'ここにドラッグして追加';
+    }
+
+    function cancel() {
+        if (!gesture) return;
+        const { image, timer, preview, wasOpen } = gesture;
+        gesture = null;
+        clearTimeout(timer);
+        image.draggable = true;
+        if (preview) {
